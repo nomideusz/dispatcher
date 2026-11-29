@@ -21,24 +21,37 @@ mkdir -p "$STATE/logs" "$AUTO/reports"
 
 export PATH="$HOME/.local/bin:$HOME/go/bin:$HOME/.local/share/fnm:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin"
 command -v fnm >/dev/null 2>&1 && eval "$(fnm env --shell bash 2>/dev/null)"
+# Logins that work with nobody at the desk, if the owner keeps any (their file, mode 600):
+# CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`, GH_TOKEN for gh and git.
+# Read as NAME=VALUE lines, never run as a script: a malformed line must not end up in a log.
+if [ -r "$HOME/.config/dispatcher-auto.env" ]; then
+  while IFS='=' read -r k v || [ -n "$k" ]; do
+    v=${v%$'\r'}; v=${v#[\"\']}; v=${v%[\"\']}
+    case "$k" in CLAUDE_CODE_OAUTH_TOKEN | GH_TOKEN) [ -n "$v" ] && export "$k=$v" ;; esac
+  done < "$HOME/.config/dispatcher-auto.env"
+  unset k v
+fi
 # A session started over SSH has no desktop bus address; gh keeps its token in the keyring.
 : "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"; export XDG_RUNTIME_DIR
 [ -S "$XDG_RUNTIME_DIR/bus" ] && export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
 
 others() { pgrep -u "$(id -u)" -f '(^|/)claude( |$)' | wc -l; }
 desk_session() { # someone using the machine: a desktop login (not the greeter) or an SSH terminal
-  local s
+  local s uid
   for s in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}'); do
     [ "$(loginctl show-session "$s" -p Class --value 2>/dev/null)" = user ] || continue
-    if [ "$(loginctl show-session "$s" -p Remote --value 2>/dev/null)" = yes ]; then
-      [ "$(loginctl show-session "$s" -p Type --value 2>/dev/null)" = tty ] && return 0 # hp's job key gets no terminal
-      continue
-    fi
+    [ "$(loginctl show-session "$s" -p Remote --value 2>/dev/null)" = yes ] && continue # SSH: told below
+    uid=$(loginctl show-session "$s" -p User --value 2>/dev/null)
+    [ "${uid:-0}" -ge 1000 ] || continue # the greeter's own session
     case "$(loginctl show-session "$s" -p Type --value 2>/dev/null)" in wayland | x11) return 0 ;; esac
   done
-  return 1
+  # logind calls every SSH session Type=tty, hp's terminal-less job runs and this very check
+  # included, so that can't tell a person from a job. A real SSH terminal has a pty in utmp.
+  who 2>/dev/null | awk '$2 ~ /^pts\// {found = 1} END {exit !found}'
 }
-gh_ok() { timeout 20 gh auth status >/dev/null 2>&1; }
+# A real call, not `gh auth status`: with GH_TOKEN set and the keyring locked, status still
+# fails on the keyring entry while every command works.
+gh_ok() { timeout 20 gh api user -q .login >/dev/null 2>&1; }
 
 case "$JOB" in
   ping) echo ok; exit 0 ;;
@@ -98,6 +111,11 @@ if [ "$JOB" = scout ]; then
   if printf '%s' "$out" | grep -q '^scout: 0 new finds'; then exit 0; fi
   extra="
 The finds file is $finds."
+fi
+
+if ! gh_ok; then
+  extra="$extra
+\`gh\` can't be used in this run: its token sits in the desktop keyring, which stays locked until the owner logs in at the desk, and a timer started this machine. The token is not dead, so don't report it as invalid and don't tell the owner to run \`gh auth login\`. Read GitHub through public pages instead, and say in one line that gh was locked."
 fi
 
 prompt="$(cat "$AUTO/jobs/$JOB.md")$extra

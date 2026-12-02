@@ -82,11 +82,13 @@ def where(rows, health, active):
     """1-based position a tier-0 template with this health and active count
     would take. A verified listing in tier 0 counts as ahead whatever its band:
     Railway verifies vendors' own templates, and those sit high (the research
-    could measure no more than that)."""
+    could measure no more than that). So does an exact tie: on 2 Dec 2026 our new
+    Vendure and Spree, unscored with 0 active, each landed behind A3A's older
+    listing with the same numbers."""
     key = (0, band_rank(health), -active)
     return 1 + sum(1 for r in rows
                    if (r["tier"] == 0 and r.get("isVerified"))
-                   or (r["tier"], band_rank(r.get("health")), -(r.get("activeProjects") or 0)) < key)
+                   or (r["tier"], band_rank(r.get("health")), -(r.get("activeProjects") or 0)) <= key)
 
 
 def main():

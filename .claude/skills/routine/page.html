@@ -107,16 +107,16 @@ footer code { font-family: var(--mono); font-size: 12.5px; background: var(--car
 
 <main>
   <header>
-    <span class="eyebrow">Dispatcher · two workspaces · 189 templates live</span>
+    <span class="eyebrow">Dispatcher · two workspaces · 242 templates live</span>
     <h1>Dispatch Routine</h1>
-    <p class="lede">Health first, because health holds search position and position drives deploys. Then publish. Upgrades, search and the verdict are weekly. Figures as of <span class="mono">9 Nov 2026</span>; open Dispatcher for today&rsquo;s.</p>
+    <p class="lede">Health first, because health holds search position and position drives deploys. Then publish. Upgrades, search, the verdict and payouts are weekly. Figures as of <span class="mono">3 Dec 2026</span>; open Dispatcher for today&rsquo;s.</p>
   </header>
 
-  <div class="figures" aria-label="Snapshot, 9 Nov 2026">
-    <div class="held"><b>13</b><span>under 70% health, with live deploys (8 earning)</span></div>
-    <div><b>103</b><span>templates a patch or minor behind</span></div>
-    <div><b>186<small class="mono" style="font-size:.9rem;font-weight:400"> / 305</small></b><span>own keywords at #1</span></div>
-    <div><b>~2</b><span>publishes a day (7 since 5 Nov)</span></div>
+  <div class="figures" aria-label="Snapshot, 3 Dec 2026">
+    <div class="held"><b>23</b><span>under 75% health, with live deploys (13 earning)</span></div>
+    <div><b>157</b><span>templates a patch or minor behind</span></div>
+    <div><b>230<small class="mono" style="font-size:.9rem;font-weight:400"> / 393</small></b><span>own keywords at #1</span></div>
+    <div><b>3</b><span>first publishes a day at most (Railway&rsquo;s cap)</span></div>
   </div>
 
   <section aria-labelledby="daily-h">
@@ -129,10 +129,10 @@ footer code { font-family: var(--mono); font-size: 12.5px; background: var(--car
         <span class="no">1</span><input type="checkbox" id="d-health">
         <div class="step">
           <label for="d-health">Fix the worst health on an earning template</label>
-          <p>On <a href="https://dispatcher.zaur.app/templates" target="_blank" rel="noreferrer">Templates</a>, sort by health and take the lowest one that earns. Skip any with a fix already pushed. Today that&rsquo;s all 8 earning ones under 70%, waiting for deployers to update: <span class="mono">Pixelfed 0%, AzuraCast 38%, Claude Code 50%, Ubuntu KDE 50%</span> and four more. Past the under-70 rescues, aim for exactly 100: 70&ndash;99 is one flat band in search.</p>
+          <p>On <a href="https://dispatcher.zaur.app/templates" target="_blank" rel="noreferrer">Templates</a>, sort by health and take the lowest one that earns. Skip any with a fix already pushed, unless it fell again with no new projects. Today 4 earning ones have no fix in hand: <span class="mono">Documenso 67%</span> (held canary running), <span class="mono">Google Chrome 71%, Linux Terminal 68%, Tailscale 50%</span>. Desktops, cloud browsers and shells are frozen since 30 Nov: no builds or canaries. Under 75 sorts below unscored listings; past the rescues, aim for exactly 100: 75&ndash;99 is one flat band in search (the cliff moved from 70 on 3 Dec).</p>
           <ol class="sub">
             <li data-n="a"><span><em>Check its upgrades first.</em> Open <a href="https://dispatcher.zaur.app/upgrades" target="_blank" rel="noreferrer">Upgrades</a> and find the template. If it&rsquo;s behind, read the changelog for your symptom: an upstream fix may already exist.</span></li>
-            <li data-n="b"><span><em>Find the root cause.</em> Logs and memory on a fresh deploy. Railway can show SUCCESS while the app is dead inside the container (AzuraCast&rsquo;s OOM loop).</span></li>
+            <li data-n="b"><span><em>Find the root cause.</em> Logs and memory on a fresh deploy; for a slow template falling with no new projects, a held canary left up for hours. Railway can show SUCCESS while the app is dead inside the container (AzuraCast&rsquo;s OOM loop).</span></li>
             <li data-n="c"><span><em>Ship one push.</em> Pending bumps ride along with the fix, majors included, because every push notifies the deployers. Only a major that has to migrate data, such as a database, gets its own tested change.</span></li>
             <li data-n="d"><span><em>Canary, then main.</em> Every push to main notifies all deployers. It&rsquo;s the only way to reach the instances that are already broken.</span></li>
           </ol>
@@ -142,20 +142,20 @@ footer code { font-family: var(--mono); font-size: 12.5px; background: var(--car
         <span class="no">2</span><input type="checkbox" id="d-pick">
         <div class="step">
           <label for="d-pick">Pick what to publish next</label>
-          <p>From the <a href="https://dispatcher.zaur.app/candidates" target="_blank" rel="noreferrer">Candidates</a> shortlist (3 now) or <a href="https://dispatcher.zaur.app/search" target="_blank" rel="noreferrer">Search</a> gaps (368, many of them noise). Claim the exact slug if it&rsquo;s free: it&rsquo;s permanent, and with the exact name it&rsquo;s tier 0. Judge an original on its own terms, not on kickback math.</p>
+          <p>Answer waiting proposals, then the <a href="https://dispatcher.zaur.app/candidates" target="_blank" rel="noreferrer">Candidates</a> shortlist (4 now) or <a href="https://dispatcher.zaur.app/search" target="_blank" rel="noreferrer">Search</a> gaps (465, many of them noise). The timed jobs build approved drafts and publish them top-first; 4 drafts wait for a slot, so build nothing new until they&rsquo;re out. Claim the exact slug if it&rsquo;s free: it&rsquo;s permanent, and with the exact name it&rsquo;s tier 0. Judge an original on its own terms, not on kickback math.</p>
         </div>
       </li>
       <li>
         <span class="no">3</span><input type="checkbox" id="d-mark">
         <div class="step">
           <label for="d-mark">Set kind and origin on anything you published</label>
-          <p>Origin feeds the verdict&rsquo;s originals-vs-competitive split. From a terminal: <span class="mono">dispatcherctl origin ID original</span>. Every template has both today.</p>
+          <p>Origin feeds the verdict&rsquo;s originals-vs-competitive split. From a terminal: <span class="mono">dispatcherctl origin ID original</span>. Every template has both today (Deft, Fider and Mercur set 3 Dec).</p>
         </div>
       </li>
     </ol>
     <div class="rule">
       <b>Fix before you publish</b>
-      <p>When more than about 10 earning templates sit under 70%, skip step 2 that day. It&rsquo;s 8 now, so publishing is open. Every new template adds to the health and upgrade load for good.</p>
+      <p>When more than 10 earning templates sit under 75% with no fix in hand, skip step 2 that day. It&rsquo;s 4 now, so publishing is open. Every new template adds to the health and upgrade load for good.</p>
     </div>
   </section>
 
@@ -169,14 +169,14 @@ footer code { font-family: var(--mono); font-size: 12.5px; background: var(--car
         <span class="no">4</span><input type="checkbox" id="w-upgrades">
         <div class="step">
           <label for="w-upgrades">Work the top of the upgrade queue</label>
-          <p>It&rsquo;s already sorted behind-first, then by earnings. Put every line of one template into one push, so its deployers get one notice. Templates that don&rsquo;t earn get upgrades for security fixes or a broken version only. <span class="mono">48 patch · 50 minor · 5 floating · last push 7 Nov, next due 14 Nov</span></p>
+          <p>It&rsquo;s already sorted behind-first, then by earnings. Put every line of one template into one push, so its deployers get one notice. Templates that don&rsquo;t earn get upgrades for security fixes or a broken version only. <span class="mono">54 patch · 99 minor · 4 floating · last push 30 Nov, next due 7 Dec</span></p>
         </div>
       </li>
       <li>
         <span class="no">5</span><input type="checkbox" id="w-search">
         <div class="step">
           <label for="w-search">Read Search for drops</label>
-          <p>A keyword of ours that fell usually means health fell: go back to step 1 for that template. Unscored means no one else runs it: our own deploys never give a score. Track any keyword you&rsquo;re thinking of building for, before you build it. <span class="mono">20 dropped this week · 2 missing</span></p>
+          <p>A keyword of ours that fell usually means health fell: go back to step 1 for that template. Unscored means no one else runs it: our own deploys never give a score. Track any keyword you&rsquo;re thinking of building for, before you build it. <span class="mono">20 dropped this week · 1 missing</span></p>
         </div>
       </li>
       <li>

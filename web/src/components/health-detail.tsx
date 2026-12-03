@@ -306,7 +306,7 @@ export function HealthDetail({
             <div>
               <h3 className="font-semibold">In search</h3>
               <p className="text-sm text-muted-foreground">
-                Keywords it shows for in the latest run. Exactly 100 is the top band; 70 to 99 rank as one, and under {HEALTH_FLOOR} it sorts below
+                Keywords it shows for in the latest run. Exactly 100 is the top band; {HEALTH_FLOOR} to 99 rank as one, and under {HEALTH_FLOOR} it sorts below
                 unscored listings.
               </p>
             </div>

@@ -6,7 +6,7 @@
 Reads Railway's public search for each keyword, then each result's health and
 active projects, and applies the ranking rule from
 docs/research/railway-search-ranking.md: text tier, then health band (100 >
-70-99 > unscored > under 70), then active projects. A new template named
+75-99 > unscored > under 75), then active projects. A new template named
 exactly for the keyword is tier 0. It starts unscored, since nothing runs it,
 and once someone else runs it healthily it is a tier-0 100 with few active
 projects. Our own deploys never give it a score (tested 8-9 Nov 2026).
@@ -63,10 +63,10 @@ def slug_owner(q):
 
 
 def band_rank(h):
-    """Lower sorts first: exactly 100, 70-99, unscored, under 70."""
+    """Lower sorts first: exactly 100, 75-99, unscored, under 75."""
     if h is None:
         return 2
-    return 0 if h >= 100 else 1 if h >= 70 else 3
+    return 0 if h >= 100 else 1 if h >= 75 else 3
 
 
 def read(q, n=10):

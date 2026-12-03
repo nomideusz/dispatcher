@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAST = os.path.join(HERE, "last.json")
 CTL = os.environ.get("DISPATCHERCTL") or shutil.which("dispatcherctl") or os.path.expanduser("~/go/bin/dispatcherctl")
-HEALTH_FLOOR = 70  # the checklist's "under 70%" line
+HEALTH_FLOOR = 75  # search sorts under 75 below unscored listings (probe log, 3 Dec)
 FIX_TEST_DEPLOYS = 5  # new projects a fix needs before it can be judged (Dispatcher's Health watch uses the same)
 # Health's pace, as the Health page reads it (web/src/lib/health.ts): the score
 # covers at most the 25 latest deploys. A template that collects 25 new projects
@@ -60,8 +60,8 @@ def tier(query, name, code):
 
 
 def band(t):
-    """The health band search sorts by within a tier: exactly 100 > 70-99 >
-    unscored > under 70. Dispatcher stores the marketplace's score, null
+    """The health band search sorts by within a tier: exactly 100 > 75-99 >
+    unscored > under 75. Dispatcher stores the marketplace's score, null
     while unscored (since 2026-11-08; before, it stored 100), and a template
     with no active projects has never had one."""
     h = t.get("health")
@@ -69,7 +69,7 @@ def band(t):
         return "unscored"
     if h >= 100:
         return "100"
-    return f"{h:.0f} (70-99 band)" if h >= 70 else f"{h:.0f} (under 70: below unscored)"
+    return f"{h:.0f} (75-99 band)" if h >= HEALTH_FLOOR else f"{h:.0f} (under 75: below unscored)"
 
 
 def get(*args):
@@ -290,7 +290,7 @@ def delta(now, before, key):
 
 
 def needs_fix(t):
-    """An under-70 line with no fix in hand: none pushed, or one that didn't hold.
+    """An under-floor line with no fix in hand: none pushed, or one that didn't hold.
 
     A pushed fix that is still waiting on its evidence (too few new projects, or a
     slow template's held canary) isn't open work, so it doesn't block publishing.
@@ -306,7 +306,7 @@ def needs_fix(t):
 
 
 def low_note(t):
-    """The pace and fix notes for one under-70 line."""
+    """The pace and fix notes for one under-floor line."""
     slow = t.get("fill") is None or t["fill"] > SLOW_FILL_DAYS
     note = f"  to 25: {fmt_fill(t.get('fill'))}" + (" (slow)" if slow and t.get("fill") is not None else "")
     since = t.get("newSinceFix")
@@ -491,7 +491,7 @@ def search_why(search, timeline, n=12):
         print(f"    … {len(rows) - n} more")
     unscored = [t for t in timeline["templates"] if not t.get("activeProjects") or t.get("health") is None]
     waiting = sum(1 for t in unscored if t.get("activeProjects"))
-    print(f"  {len(unscored)} of our {len(timeline['templates'])} templates are unscored: they sort under every 70+ listing"
+    print(f"  {len(unscored)} of our {len(timeline['templates'])} templates are unscored: they sort under every 75+ listing"
           f" in their tier. A score needs an active project made by someone else (ours never count); {waiting} have one and no score yet")
 
 

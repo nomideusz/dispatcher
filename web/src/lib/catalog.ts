@@ -5,7 +5,10 @@ export const DAY = 86_400_000;
 /** A first invoice can take a month to arrive, so by this age a template has
  * had a fair chance to show use. */
 export const FAIR_CHANCE_DAYS = 45;
-export const HEALTH_FLOOR = 70;
+/** Under this, search sorts a template below unscored listings in its tier:
+ * 70-74 ranks with the low band, 75 and up with the middle one (probe log,
+ * measured 3 Dec). */
+export const HEALTH_FLOOR = 75;
 /** Its October surge was short-lived, unexplained and has never earned, so it
  * doesn't count as use on Patterns. Other pages still show it. */
 export const EDGE_CODE = "microsoft-edge";

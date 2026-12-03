@@ -13,18 +13,18 @@ Research of 8 November 2026. It covers what Railway's marketplace search matches
 
    The health bands, best first:
    1. exactly 100;
-   2. 70–99;
+   2. 75–99;
    3. unscored;
-   4. under 70.
+   4. under 75 (corrected 3 Dec from 70: see "The cliff is at 75, not 70").
 
    Within the top band, the template with more running deploys ranks first. This rule names the real #1 for 74% of keywords and overlaps the real top four by 80%.
 3. **Exact names win the money.** A name or slug equal to the query holds 55% of the deploy-weighted top-four slots and 53% of all #1 slots.
-4. **Health has a cliff at 100, not a slope.** 99 ranks the same as 70. Below 70, a template falls under the unscored ones, and it can fall under scored templates a tier or two lower too: our exact-name "Claude Code" at 50 is #22 for "claude code" (see Experiments). A template with no running deploys has no score at all.
+4. **Health has a cliff at 100, not a slope.** 99 ranks the same as 75. Below 75, a template falls under the unscored ones, and it can fall under scored templates a tier or two lower too: our exact-name "Claude Code" at 50 is #22 for "claude code" (see Experiments). A template with no running deploys has no score at all.
 5. **Reputation and readme quality don't move rank.** Partner status, creator size and public profile show no effect. Readme length, icon and support health don't either. Verified templates sit higher, but only Railway can verify one.
 6. **Most of our gaps are health, not names.** Renaming wins little and often loses keywords that the tagline was earning. The biggest single gains are three moves:
    - getting a score at all: 118 of our 183 listed templates have none;
    - getting from 96 to 100;
-   - keeping templates above 70.
+   - keeping templates at 75 or above.
 
 The first four positions take 67% of a keyword's deploys: #1 29.7%, #2 17.3%, #3 10.8%, #4 9.0%.
 
@@ -92,7 +92,7 @@ Within tiers 0 and 1 the order is close to deterministic:
 
 | Rule | Tier 0 | Tier 1 |
 |---|---|---|
-| Band order: 100 → 70–99 → unscored → under 70 | 99.5% of pairs | 99.1% |
+| Band order: 100 → 70–99 → unscored → under 70 (as fitted 8 Nov; the cliff is at 75, see below) | 99.5% of pairs | 99.1% |
 | Inside the 100 band, more running deploys first | 100% | 99.6% |
 | Inside the middle band, scored before unscored | 96% | 93% |
 | Inside the middle band, higher health first | 86% | 88% |
@@ -111,9 +111,23 @@ The band shape comes from a pairwise logit fitted within tiers, measured against
 | 40–59 | 0.84 |
 | 1–39 | 0.61 |
 
-- **70 to 99 is flat.** 80 isn't better than 75, and 99 isn't better than 90.
-- **100 is a separate step.** It doubles the odds of ranking above a 70–99 rival.
-- **Under 70 is a cliff.** It costs about seven times the odds against 100.
+- **75 to 99 is flat.** 80 isn't better than 75, and 99 isn't better than 90. The 70–79 bucket's 1.71 sits under unscored (1.90) because it mixes two bands: see below.
+- **100 is a separate step.** It doubles the odds of ranking above a 75–99 rival.
+- **Under 75 is a cliff.** It costs about seven times the odds against 100.
+
+### The cliff is at 75, not 70
+
+Corrected 3 Dec 2026, after the owner noticed templates at 70–74 ranking like the low band. Re-read from `search-ranking/probe-log.jsonl` (hourly samples, 8–24 Nov) at single-point resolution: same tier by name, each keyword and pair counted once by its majority order.
+
+| Comparison, same tier | Ranks above |
+|---|---|
+| 70–74 vs an unscored listing with 0 active | 1 of 32 pairs |
+| 75–78 vs an unscored listing with 0 active | 27 of 28 |
+| 80–90 vs an unscored listing with 0 active | 121 of 147 (82%) |
+| 70–74 vs a 75–99 rival | 3 of 19 |
+| 70–74 vs an under-70 rival | 15 of 23 |
+
+So 70–74 belongs to the low band: below unscored, though higher health still sorts higher inside it. The step falls between 74 and 75 (74 lost 5 of 5, 75 won 3 of 3), with few templates near the line (about 10 at 70–74), so read it as a cutoff at 75 give or take a point. Everything else in this doc that says 70 is the old line; the bands are 100, 75–99, unscored, under 75.
 
 The 11-day panel agrees. Within the same keyword and template, +10 health moved a template 0.79 ± 0.17 positions up, and doubling running deploys moved it about 1.1 positions.
 
@@ -201,12 +215,12 @@ This matches the 5 Nov Twenty rename, which was reverted after "twenty crm" fell
 3. **Add a tagline only to win a bigger generic word.** "| Web Shell + SSH" earns "ssh" (5,277) in tier 2. Check the generic word's demand on Dispatcher's Search page against the app name's before deciding.
 4. **Put second keywords in the description, and keep it short.** It is matched, and short descriptions rank slightly better. Spend no effort on readme keywords; the readme isn't searched.
 5. **Read tier 0 before building.** Count the exact-name and exact-slug templates at 100 for the keyword. If there are three or more with many running deploys, we start at #(n+1) at best, and only overtake them when our running count passes theirs. If tier 0 is empty or full of unscored and sub-70 templates, a healthy exact-name template takes #1.
-6. **Get it running and scored quickly.** Unscored ranks below every scored 70–99 rival in the top tiers.
+6. **Get it running and scored quickly.** Unscored ranks below every scored 75–99 rival in the top tiers.
 
 ### For existing templates
 
 1. **Move templates to exactly 100.** Start with the table above: Hermes Agent Dashboard, Evolution API, Postiz and Twenty CRM. 96 and 80 rank the same, so a partial fix earns nothing until it reaches 100.
-2. **Rescue anything under 70 first**: Minecraft Server at 0, Firefox at 38, Chromium at 55, and since 9 Nov Claude Code at 50, Linux Desktop at 54 and Linux Desktop KDE at 50. Under 70, a template sits below unscored ones, and even an exact name doesn't save it.
+2. **Rescue anything under 75 first** (70 until 3 Dec): Minecraft Server at 0, Firefox at 38, Chromium at 55, and since 9 Nov Claude Code at 50, Linux Desktop at 54 and Linux Desktop KDE at 50. Under 70, a template sits below unscored ones, and even an exact name doesn't save it.
 3. **Give unscored templates a score, through other people's deploys.** 118 of ours rank as unscored. Our own deploy doesn't count: tested 8–9 Nov (below), three held canaries left their templates unscored with 0 active projects for 29 hours. A score needs at least one active project made by someone else, and even that isn't always enough (7 of ours had 1–3 active and no score). So the lever is getting the first outside deploy (name, slug, description, README), not holding a canary.
 4. **Don't rename for search** unless the simulation for that template, across all its keywords, comes out positive. The slug can't change at all.
 

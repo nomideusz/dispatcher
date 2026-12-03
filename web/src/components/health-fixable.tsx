@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { detailLink, fmtFill, Spark } from "~/components/health-watch";
 import { Table, TableBody, TableCell, TableHeader, TableHead, TableRow, TableRowHead, useSort } from "~/components/ui/table";
-import { earned30 } from "~/lib/catalog";
+import { earned30, HEALTH_FLOOR } from "~/lib/catalog";
 import { fmtDay, fmtNum, fmtUsd, shortNames } from "~/lib/format";
 import { badOf25, fastState, trialNote, type HealthRead, SCORED_DEPLOYS, SLOW_FILL_DAYS, type SearchStake, WATCH_DAYS } from "~/lib/health";
 import { cn } from "~/lib/utils";
@@ -67,7 +67,7 @@ export function FixableTable({ rows: input }: { rows: FixableRow[] }) {
           {head("health", "Health", { numeric: true })}
           {head("bad", `Down of ${SCORED_DEPLOYS}`, { numeric: true, hint: `Scored deploys that aren't up, at 4 points each. All ${SCORED_DEPLOYS} count on a template this busy` })}
           {head("change", `${WATCH_DAYS} days`, { numeric: true, hint: `Points gained or lost over the last ${WATCH_DAYS} days` })}
-          <TableHead className="max-sm:hidden" hint="Health day by day on a 0 to 100 scale. The dashed line is 70%; the upright one is the day a fix was pushed">
+          <TableHead className="max-sm:hidden" hint={`Health day by day on a 0 to 100 scale. The dashed line is ${HEALTH_FLOOR}%; the upright one is the day a fix was pushed`}>
             Trend
           </TableHead>
           {head("newProjects", "New", { numeric: true, hint: `Projects made from it in the last ${WATCH_DAYS} days` })}

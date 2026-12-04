@@ -31,6 +31,13 @@ const MIN_LINE_DAYS = 14;
 const MIN_BATCH = 10;
 /** Shorter collection gaps don't move a weekly figure. */
 const NOTABLE_GAP = 2 * DAY;
+/** The week-of-life chart runs this far. */
+const LIFE_WEEKS = 12;
+/** A week's point needs this many templates that old: under it one hit
+ * moves the share 5+ points. */
+const MIN_WEEK = 20;
+/** The concentration chart marks these ranks. */
+const TOP_MARKS = [5, 10, 20];
 /** A payer still counts for a day past the estimated next invoice, so an invoice
  * that lands a little late doesn't read as a lapse. Our allowance, not Railway's. */
 const PAYER_GRACE = DAY;
@@ -860,6 +867,152 @@ export function NotTakenUp({ data }: { data: TimelineResponse }) {
           ))}
         </TableBody>
       </Table>
+    </section>
+  );
+}
+
+/** Does a new template's pull fade after launch or build up? For each week
+ * of a template's life, the share that got at least one new project, over
+ * the templates published since tracking began that have lived that whole
+ * week. A share, not a mean: a few hits (the Linux desktops) set any mean,
+ * and the median is 0 every week. A template sits out a week that touches a
+ * collection gap, whose deploys all land on the day collection resumed. */
+export function DeploysByWeek({ data }: { data: TimelineResponse }) {
+  const today = utc(data.sampledAt.slice(0, 10));
+  const tracked = data.trackedSince.slice(0, 10);
+  const gaps = data.gaps
+    .filter((g) => Date.parse(g.to) - Date.parse(g.from) >= NOTABLE_GAP)
+    .map((g) => [utc(g.from.slice(0, 10)), utc(g.to.slice(0, 10))] as const);
+  const ts = data.templates.filter((t) => t.code !== EDGE_CODE && t.publishedAt && t.publishedAt.slice(0, 10) >= tracked);
+  const rows = Array.from({ length: LIFE_WEEKS }, (_, w) => {
+    let n = 0;
+    let any = 0;
+    let sum = 0;
+    for (const t of ts) {
+      const from = utc(t.publishedAt!.slice(0, 10)) + w * 7 * DAY;
+      const to = from + 7 * DAY;
+      if (to > today || gaps.some(([a, b]) => a < to && b >= from)) continue;
+      const k = t.activity.reduce((s, a) => {
+        const d = utc(a.date);
+        return d >= from && d < to ? s + a.newProjects : s;
+      }, 0);
+      n++;
+      if (k > 0) any++;
+      sum += k;
+    }
+    return { week: w + 1, share: n >= MIN_WEEK ? any / n : null, mean: n ? sum / n : 0, n };
+  }).filter((r) => r.share != null);
+  if (rows.length < 2) return null;
+  const first = rows[0];
+  const last = rows[rows.length - 1];
+  return (
+    <section className="min-w-0 space-y-2">
+      <h3 className="text-base font-semibold">Does the pull fade after launch?</h3>
+      <Key
+        items={[
+          {
+            label: `Got a deploy that week (${fmtNum(ts.length)} templates)`,
+            color: "var(--chart-1)",
+            line: true,
+            value: (
+              <>
+                {pct(first.share!)}
+                <span className="font-sans font-normal text-muted-foreground"> week 1, </span>
+                {pct(last.share!)}
+                <span className="font-sans font-normal text-muted-foreground"> week {last.week}</span>
+              </>
+            ),
+          },
+        ]}
+      />
+      <ChartContainer config={{}} className="aspect-auto h-56 w-full lg:h-64">
+        <LineChart data={rows} margin={{ top: 6, right: 8, left: 0, bottom: 0 }} aria-label="Share of templates that got a new project, by week since publishing">
+          <CartesianGrid vertical={false} />
+          <XAxis dataKey="week" type="number" domain={[1, last.week]} ticks={rows.map((r) => r.week)} {...tick} tickMargin={6} tickFormatter={(w: number) => `Wk ${w}`} />
+          <YAxis width={44} {...tick} tickCount={4} domain={[0, shareTop(Math.max(...rows.map((r) => r.share!)))]} tickFormatter={pct} />
+          <Tooltip
+            isAnimationActive={false}
+            cursor={cursor}
+            content={(p) => (
+              <Tip
+                {...p}
+                title={(l) => `Week ${l} after publishing`}
+                format={(v) => {
+                  const r = p.payload?.[0]?.payload as (typeof rows)[number] | undefined;
+                  return r ? `${pct(v)} of ${fmtNum(r.n)} · ${r.mean.toFixed(1)} deploys each on average` : pct(v);
+                }}
+              />
+            )}
+          />
+          <Line name="Got a deploy" type="monotone" dataKey="share" stroke="var(--chart-1)" strokeWidth={2} dot={{ r: 2.5 }} isAnimationActive={false} />
+        </LineChart>
+      </ChartContainer>
+      <p className="text-xs text-muted-foreground">
+        Share of templates published since tracking began that got at least one new project in each week of their life, Edge left out.
+        Each week counts the templates that have lived all of it, and a point stops where fewer than {MIN_WEEK} have.
+        A template sits out a week that touches a collection gap, since the gap&apos;s deploys land on the day collection resumed.
+        A falling line is a launch bump that fades; a flat or rising one means templates keep their pull as they settle in search.
+        Means are in the tooltip: a few hits set them, so the share is the line.
+      </p>
+    </section>
+  );
+}
+
+/** How much of the month's kickback rides on the top templates: the share
+ * the top N earn between them, N from 1 to every earner. */
+export function Concentration({ data }: { data: TimelineResponse }) {
+  const name = shortNames(data.templates.map((t) => t.name));
+  const ranked = data.templates.filter((t) => earned30(t) > 0).sort((a, b) => earned30(b) - earned30(a));
+  const total = ranked.reduce((s, t) => s + earned30(t), 0);
+  if (ranked.length < 2 || total <= 0) return null;
+  let cum = 0;
+  const rows = ranked.map((t, i) => {
+    cum += earned30(t);
+    return { rank: i + 1, share: cum / total, name: name(t.name), earned: earned30(t) };
+  });
+  const at = (n: number) => rows[Math.min(n, rows.length) - 1].share;
+  const half = rows.find((r) => r.share >= 0.5)!.rank;
+  const marks = TOP_MARKS.filter((n) => n < rows.length);
+  return (
+    <section className="min-w-0 space-y-2">
+      <h3 className="text-base font-semibold">How much rides on the top few</h3>
+      <Key
+        items={[1, ...marks].map((n) => ({
+          label: n === 1 ? `Top 1 (${rows[0].name})` : `Top ${n}`,
+          color: "var(--chart-1)",
+          value: pct(at(n)),
+        }))}
+      />
+      <ChartContainer config={{}} className="aspect-auto h-48 w-full">
+        <AreaChart data={rows} margin={{ top: 6, right: 8, left: 0, bottom: 0 }} aria-label="Share of the month's kickback earned by the top templates, by rank">
+          <CartesianGrid vertical={false} />
+          <XAxis dataKey="rank" type="number" domain={[1, rows.length]} ticks={[1, ...marks, rows.length]} {...tick} tickMargin={6} />
+          <YAxis width={44} {...tick} domain={[0, 1]} ticks={[0, 0.25, 0.5, 0.75, 1]} tickFormatter={pct} />
+          <Tooltip
+            isAnimationActive={false}
+            cursor={cursor}
+            content={(p) => (
+              <Tip
+                {...p}
+                swatch="fill"
+                title={(l) => `Top ${l}`}
+                format={(v) => {
+                  const r = p.payload?.[0]?.payload as (typeof rows)[number] | undefined;
+                  return r ? `${pct(v)} · #${r.rank} ${r.name} ${fmtUsd(r.earned)}` : pct(v);
+                }}
+              />
+            )}
+          />
+          {marks.map((n) => (
+            <ReferenceLine key={n} x={n} stroke="var(--border)" strokeDasharray="3 3" />
+          ))}
+          <Area name="Share of kickback" type="stepAfter" dataKey="share" stroke="var(--chart-1)" strokeWidth={2} fill="var(--chart-1)" fillOpacity={0.15} isAnimationActive={false} />
+        </AreaChart>
+      </ChartContainer>
+      <p className="text-xs text-muted-foreground">
+        The {fmtNum(ranked.length)} templates that earned in the last 30 days, biggest first, and the share of the month&apos;s kickback the top ones
+        earn between them. Half of it comes from the top <Fig>{fmtNum(half)}</Fig>, so a health or upgrade slip on one of those moves the month.
+      </p>
     </section>
   );
 }

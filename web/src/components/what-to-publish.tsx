@@ -1,5 +1,5 @@
 import { type ReactNode, useMemo } from "react";
-import { CartesianGrid, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from "recharts";
 import { cursor, GROUPS, groupOf, Key, shareTop, Tip, tick } from "~/components/chart-kit";
 import { DOCKET, DocketCell, Fig, Section } from "~/components/page";
 import { ChartContainer } from "~/components/ui/chart";
@@ -16,6 +16,42 @@ const SIZE_DAYS = 90;
 /** A size's line stops once fewer templates than this are that old: past
  * that one payer moves it 7+ points. */
 const MIN_SIZE = 15;
+/** A first-invoice month gets its own bar from this many payers; the
+ * sparse early months join the first that reaches it. */
+const MIN_COHORT = 10;
+const monthShort = (month: string) =>
+  new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" }).format(new Date(`${month}-01T00:00:00Z`));
+
+/** Payers by the month of their first invoice: how many still pay. */
+function payerCohorts(payers: PayerChain[]) {
+  const by = new Map<string, { n: number; paying: number }>();
+  for (const p of payers) {
+    const m = p.firstAt.slice(0, 7);
+    const c = by.get(m) ?? { n: 0, paying: 0 };
+    c.n++;
+    if (p.status !== "lapsed") c.paying++;
+    by.set(m, c);
+  }
+  const rows: { month: string; label: string; n: number; paying: number; lapsed: number }[] = [];
+  type Carry = { from: string; n: number; paying: number };
+  let carry = null as Carry | null;
+  for (const m of [...by.keys()].sort()) {
+    const c = by.get(m)!;
+    const prior: Carry | null = carry;
+    const n: number = c.n + (prior?.n ?? 0);
+    const paying: number = c.paying + (prior?.paying ?? 0);
+    if (rows.length === 0 && n < MIN_COHORT) {
+      carry = { from: prior?.from ?? m, n, paying };
+      continue;
+    }
+    const label = prior && rows.length === 0 ? `${monthShort(prior.from)}–${monthShort(m)}` : monthShort(m);
+    rows.push({ month: m, label, n, paying, lapsed: n - paying });
+    carry = null;
+  }
+  const rest: Carry | null = carry;
+  if (rest) rows.push({ month: rest.from, label: monthShort(rest.from), n: rest.n, paying: rest.paying, lapsed: rest.n - rest.paying });
+  return rows;
+}
 
 /** The catalog cut by kind, size and origin. Payers add who pays in each;
  * without them those columns are empty. */
@@ -202,6 +238,7 @@ export function Payers({ payers }: { payers: PayerChain[] }) {
           )}
         </DocketCell>
       </div>
+      <PayerCohorts payers={payers} />
       <p className="text-xs text-muted-foreground">
         A payer is one deployer&apos;s run of invoices for one template, a month apart; Railway doesn&apos;t name them.
         {s.due > 0 && s.keptDue > 0 && s.kept / s.keptDue > s.returned / s.due + 0.15 &&
@@ -211,6 +248,69 @@ export function Payers({ payers }: { payers: PayerChain[] }) {
     </Section>
   );
 }
+
+/** Of the payers who first paid in each month, how many still pay: the
+ * kickback that repeats, by when it started. */
+function PayerCohorts({ payers }: { payers: PayerChain[] }) {
+  const rows = payerCohorts(payers);
+  if (rows.length < 2) return null;
+  const thisMonth = new Date().toISOString().slice(0, 7);
+  // The current and previous months haven't had most second invoices fall due.
+  const settled = rows.filter((r) => r.month < monthBefore(thisMonth));
+  return (
+    <section className="min-w-0 space-y-2 pt-2">
+      <h3 className="text-base font-semibold">Still paying, by month of first invoice</h3>
+      <Key
+        items={[
+          { label: "Still paying", color: "var(--chart-1)", value: fmtNum(rows.reduce((s, r) => s + r.paying, 0)) },
+          { label: "Lapsed", color: "var(--chart-other)", value: fmtNum(rows.reduce((s, r) => s + r.lapsed, 0)) },
+        ]}
+      />
+      <ChartContainer config={{}} className="aspect-auto h-56 w-full">
+        <BarChart data={rows} margin={{ top: 6, right: 8, left: 0, bottom: 0 }} aria-label="Payers by month of first invoice, still paying and lapsed">
+          <CartesianGrid vertical={false} />
+          <XAxis dataKey="label" {...tick} tickMargin={6} />
+          <YAxis width={36} {...tick} tickCount={4} allowDecimals={false} />
+          <Tooltip
+            isAnimationActive={false}
+            cursor={cursor}
+            content={(p) => (
+              <Tip
+                {...p}
+                swatch="fill"
+                title={(l) => `First paid ${l}`}
+                format={fmtNum}
+                footer={() => {
+                  const r = p.payload?.[0]?.payload as (typeof rows)[number] | undefined;
+                  return r ? <>Still paying <span className="tabular-nums text-foreground">{pct(r.paying / r.n)}</span> of {fmtNum(r.n)}</> : null;
+                }}
+              />
+            )}
+          />
+          <Bar name="Still paying" dataKey="paying" stackId="p" fill="var(--chart-1)" isAnimationActive={false} />
+          <Bar name="Lapsed" dataKey="lapsed" stackId="p" fill="var(--chart-other)" isAnimationActive={false} />
+        </BarChart>
+      </ChartContainer>
+      <p className="text-xs text-muted-foreground">
+        Each payer under the month of its first invoice. A payer lapses a day after a missed invoice was due, so the last two months
+        have mostly not had a second invoice fall due yet and read high.
+        {settled.length > 0 && (
+          <>
+            {" "}Of those who started up to {monthShort(settled[settled.length - 1].month)},{" "}
+            <Fig>{pct(settled.reduce((s, r) => s + r.paying, 0) / settled.reduce((s, r) => s + r.n, 0))}</Fig> still pay.
+          </>
+        )}
+      </p>
+    </section>
+  );
+}
+
+/** The month before a YYYY-MM month. */
+const monthBefore = (month: string) => {
+  const d = new Date(`${month}-01T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() - 1);
+  return d.toISOString().slice(0, 7);
+};
 
 export type Segment = {
   key: string;

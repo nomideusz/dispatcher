@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { Levers } from "~/components/levers";
 import { PageHeader, Section, useHashFollow } from "~/components/page";
-import { buildStrategy, CatalogTiers, Cohorts, EarlyRead, NotTakenUp, StrategyDocket, Trend } from "~/components/strategy";
+import { buildStrategy, CatalogTiers, Cohorts, Concentration, DeploysByWeek, EarlyRead, NotTakenUp, StrategyDocket, Trend } from "~/components/strategy";
 import { TemplateFunnel } from "~/components/template-funnel";
 import { TemplateScatter } from "~/components/template-scatter";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
@@ -81,12 +81,13 @@ export default function Patterns() {
           <Section
             id="new"
             title="Do new templates pay?"
-            text="How each publishing month does at the same age, how soon a template of each size earns its first kickback, and what day 21 says about day 45. The case for publishing more rests here."
+            text="How each publishing month does at the same age, how soon a template of each size earns its first kickback, whether deploys fade after launch, and what day 21 says about day 45. The case for publishing more rests here."
           >
             <div className="grid gap-x-8 gap-y-8 xl:grid-cols-2">
               <Cohorts model={model} />
               <PaidBySize data={data} />
             </div>
+            <DeploysByWeek data={data} />
             <EarlyRead verdicts={verdicts.data} />
           </Section>
           <Section
@@ -129,6 +130,9 @@ export default function Patterns() {
             text="Every template in exactly one row. Earners are worth repairing, in-use ones may be one fix from paying, those that stopped paying lost the users they had, and those nobody took up after 45 days cost upkeep for nothing."
           >
             <CatalogTiers data={data} />
+            <div className="pt-4">
+              <Concentration data={data} />
+            </div>
             <div id="idle" className="scroll-mt-4 lg:scroll-mt-20">
               <NotTakenUp data={data} />
             </div>

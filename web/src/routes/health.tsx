@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { HealthDetail } from "~/components/health-detail";
+import { HealthTrend } from "~/components/health-trend";
 import { type FixableRow, FixableTable } from "~/components/health-fixable";
 import { HealthWatch } from "~/components/health-watch";
 import { ReadmeLinks } from "~/components/readme-links";
@@ -104,6 +105,14 @@ export default function Health() {
               </p>
             </DocketCell>
           </div>
+
+          <Section
+            id="trend"
+            title="Under the floor, day by day"
+            text={`How many templates sat under ${HEALTH_FLOOR}% each day, and how many of those earn. A drop across many templates at once shows here before it shows one row at a time.`}
+          >
+            <HealthTrend templates={data.templates} series={series.data} />
+          </Section>
 
           <Section
             id="fixable"

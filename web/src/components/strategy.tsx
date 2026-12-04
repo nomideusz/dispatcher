@@ -16,6 +16,10 @@ import type { PayerChain } from "~/queries/payouts";
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 /** Most recent publishing months shown on their own; older ones share a layer. */
 const SEPARATE_MONTHS = 3;
+/** A month gets its own batch only once it is this many days old: before
+ * that it holds a handful of templates, and giving it a layer would shift
+ * every batch, and "since" in the docket, on the 1st of each month. */
+const MONTH_SETTLE_DAYS = 14;
 /** Skips the running green: beside teal it fails the validator's normal-vision floor. */
 const COLORS = ["var(--chart-1)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"];
 /** The age chart stops here: past it only the oldest batch has a line. */
@@ -52,20 +56,31 @@ const invoicesBy = (p: PayerChain, at: number) => {
 
 type Batch = { key: string; label: string; color: string; templates: TimelineTemplate[] };
 
-/** Templates by the month they were published: the newest months apart, the
- * rest as one "before" layer. Oldest first, so colours stay with the batch. */
-function batchesOf(templates: TimelineTemplate[]): Batch[] {
+/** Templates by the month they were published: the newest settled months
+ * apart, the rest as one "before" layer. A month younger than
+ * MONTH_SETTLE_DAYS joins the newest settled one ("Nov–Dec"). Oldest first,
+ * so colours stay with the batch. */
+function batchesOf(templates: TimelineTemplate[], today: string): Batch[] {
   const months = [...new Set(templates.map((t) => publishedOn(t).slice(0, 7)))].sort();
-  const separate = months.slice(-SEPARATE_MONTHS);
-  const older = months.length > separate.length;
+  const settledBy = iso(utc(today) - MONTH_SETTLE_DAYS * DAY).slice(0, 7);
+  const settled = months.filter((m) => m <= settledBy);
+  const separate = (settled.length ? settled : months).slice(-SEPARATE_MONTHS);
+  const newest = separate[separate.length - 1];
+  const joined = months.filter((m) => m > newest);
+  const older = months.some((m) => m < separate[0]);
   const keys = older ? ["before", ...separate] : separate;
   return keys.map((key, i) => ({
     key,
-    label: key === "before" ? `Before ${monthLabel(separate[0])}` : monthLabel(key),
+    label:
+      key === "before"
+        ? `Before ${monthLabel(separate[0])}`
+        : key === newest && joined.length
+          ? `${monthLabel(key)}–${monthLabel(joined[joined.length - 1])}`
+          : monthLabel(key),
     color: COLORS[i],
     templates: templates.filter((t) => {
       const month = publishedOn(t).slice(0, 7);
-      return key === "before" ? month < separate[0] : month === key;
+      return key === "before" ? month < separate[0] : key === newest ? month >= key : month === key;
     }),
   }));
 }
@@ -76,8 +91,8 @@ export type StrategyModel = ReturnType<typeof buildStrategy>;
  * out and the rest still builds. */
 export function buildStrategy(data: TimelineResponse, payers: PayerChain[] | null) {
   const { templates, points } = data;
-  const batches = batchesOf(templates);
   const today = data.sampledAt.slice(0, 10);
+  const batches = batchesOf(templates, today);
 
   /** What each batch earned in the 30 days to `end`. Railway's own figure is a
    * rolling 30×24h, which touches 31 dates, so this counts 31 to agree with it. */
@@ -247,7 +262,7 @@ export function StrategyDocket({ data, model }: { data: TimelineResponse; model:
   const topShare = (n: number) => (total > 0 ? ranked.slice(0, n).reduce((s, t) => s + earned30(t), 0) / total : 0);
   const earners = ranked.filter((t) => earned30(t) > 0);
   const median = earners.length ? earned30(earners[Math.floor(earners.length / 2)]) : 0;
-  const old = templates.filter((t) => ageDays(t, nowMs) >= 60);
+  const old = templates.filter((t) => ageDays(t, nowMs) >= FAIR_CHANCE_DAYS);
   const paid = paidCurve(templates.flatMap((t) => lifeOf(t, nowMs) ?? []), FAIR_CHANCE_DAYS);
   const since = batches.find((b) => b.key !== "before")?.label;
 
@@ -277,7 +292,7 @@ export function StrategyDocket({ data, model }: { data: TimelineResponse; model:
         a month, the median of the <Fig>{fmtNum(earners.length)}</Fig> earning; the average is{" "}
         <Fig>{fmtUsd(earners.length ? total / earners.length : 0)}</Fig>.{" "}
         <Fig>{fmtNum(old.filter((t) => earned30(t) === 0).length)}</Fig> of the <Fig>{fmtNum(old.length)}</Fig> past day{" "}
-        <Fig>60</Fig> earn nothing
+        <Fig>{FAIR_CHANCE_DAYS}</Fig> earn nothing
       </DocketCell>
     </div>
   );

@@ -34,9 +34,15 @@ next_job_soon() { # a job that would wake the machine again within 45 minutes
 }
 
 if ! up; then
-  # hp has the synced approved list: don't wake the machine to publish nothing.
-  if [ "$JOB" = publish ] && ! grep -qs '^[^#[:space:]]' "$HOME/dev/railway-templates/publish-approved.txt"; then
-    log "publish: nothing approved, pop-os left off"; exit 0
+  # hp has the synced approved list, drafts and publish log: don't wake the machine when
+  # nothing is approved or no slot frees within 15 minutes (pop-os waits out the rest).
+  if [ "$JOB" = publish ]; then
+    todo=$(cd "$HOME/dev/railway-templates" && python3 -I "$HOME/dev/apps/dispatcher/auto/approved.py" --within 900 2>&1); rc=$?
+    case $rc in
+      0) log "publish: $todo" ;;
+      3) log "publish: $todo; pop-os left off"; exit 0 ;;
+      *) log "publish: the slot check failed ($todo); waking pop-os to check there" ;;
+    esac
   fi
   log "pop-os is not answering; sending wake-on-LAN to $MAC"
   for _ in $(seq 1 72); do

@@ -89,7 +89,9 @@ say() { echo "$(date '+%F %T') $*" | tee -a "$log"; }
 
 # Cheap checks first, so a run with nothing to do costs no model time.
 if [ "$JOB" = publish ]; then
-  todo=$(cd "$TEMPLATES" && python3 -I "$AUTO/approved.py" 2>&1); rc=$?
+  # A slot that frees within 15 minutes is waited for: the run starts at :40 and yesterday's
+  # publishes free their slots a minute or so later.
+  todo=$(cd "$TEMPLATES" && python3 -I "$AUTO/approved.py" --wait 900 2>&1); rc=$?
   if [ $rc -ne 0 ]; then say "publish: $todo"; exit 0; fi
   say "publish: $todo"
 fi

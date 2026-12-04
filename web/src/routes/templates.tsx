@@ -2,10 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Copies } from "~/components/candidates";
 import { PageHeader, Section, useHashFollow } from "~/components/page";
 import { RangeToggle, useRangeDays } from "~/components/range-toggle";
-import { TemplateFunnel } from "~/components/template-funnel";
-import { TemplateScatter } from "~/components/template-scatter";
 import { TemplatesTable } from "~/components/templates-table";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Skeleton } from "~/components/ui/skeleton";
 import { fmtAgo } from "~/lib/format";
 import { timelineQuery, verdictsQuery } from "~/queries/analytics";
@@ -60,35 +57,6 @@ export default function Templates() {
             text={`Every template with its numbers${data.window.days === 30 ? ", over the last 30 days" : `. New and Earned cover the last ${data.window.days} days; $/running the last 30`}. Point at or tap a column name for what it counts; open a row for its health, use and kickback over time.`}
           >
             <TemplatesTable templates={data.templates} byTemplate={byTemplate} dates={data.points.map((p) => p.date)} trackedSince={data.trackedSince} verdicts={verdicts.data} />
-          </Section>
-
-          <Section id="reach" title="Use and pay" text="Which templates people use, and which of those pay: today's counts and the last 30 days, so the range above doesn't change them.">
-            <div className="grid gap-x-8 lg:grid-cols-12">
-              <Card className="lg:col-span-7">
-                <CardHeader>
-                  <CardTitle>Reach vs money</CardTitle>
-                  <CardDescription>
-                    Running instances against kickback in the last 30 days. Dots above a diagonal earn
-                    more per running instance than its label. Far right and low: popular but unpaid.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <TemplateScatter
-                    templates={data.templates}
-                    payers={new Map(byTemplate?.map((t) => [t.templateId, t.payers]))}
-                  />
-                </CardContent>
-              </Card>
-              <Card className="max-lg:border-t lg:col-span-5 lg:border-l lg:pl-8">
-                <CardHeader>
-                  <CardTitle>From deploy to kickback</CardTitle>
-                  <CardDescription>Railway&apos;s counts across all templates, widest first</CardDescription>
-                </CardHeader>
-                <CardContent className="flex-1">
-                  <TemplateFunnel templates={data.templates} payers={byTemplate?.reduce((s, t) => s + t.payers, 0)} />
-                </CardContent>
-              </Card>
-            </div>
           </Section>
 
           {copies.length > 0 && (

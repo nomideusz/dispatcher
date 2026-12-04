@@ -3,6 +3,9 @@ import { useMemo } from "react";
 import { Levers } from "~/components/levers";
 import { PageHeader, Section, useHashFollow } from "~/components/page";
 import { buildStrategy, CatalogTiers, Cohorts, EarlyRead, NotTakenUp, StrategyDocket, Trend } from "~/components/strategy";
+import { TemplateFunnel } from "~/components/template-funnel";
+import { TemplateScatter } from "~/components/template-scatter";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Skeleton } from "~/components/ui/skeleton";
 import { PaidBySize, Payers, Segments } from "~/components/what-to-publish";
 import { fmtAgo } from "~/lib/format";
@@ -19,7 +22,8 @@ export function meta({}: Route.MetaArgs) {
 
 /** Is the catalog strategy working, and where the next hour goes: the
  * opening figures, the levers, then the evidence under them: the trend, how
- * new templates come to pay, what earns from use to money, whether payers
+ * new templates come to pay, which templates are used and which pay, what
+ * earns from use to money by segment, whether payers
  * stay, and every template by outcome. Whole-life, so no range. */
 export default function Patterns() {
   const timeline = useQuery(timelineQuery(0));
@@ -84,6 +88,38 @@ export default function Patterns() {
               <PaidBySize data={data} />
             </div>
             <EarlyRead verdicts={verdicts.data} />
+          </Section>
+          <Section
+            id="reach"
+            title="Use and pay"
+            text="Which templates people use and which of those pay, one dot each, then the whole catalog from deploy to kickback. Today's counts and the last 30 days; What earns below cuts the same question by kind, size and origin."
+          >
+            <div className="grid gap-x-8 lg:grid-cols-12">
+              <Card className="lg:col-span-7">
+                <CardHeader>
+                  <CardTitle>Reach vs money</CardTitle>
+                  <CardDescription>
+                    Running instances against kickback in the last 30 days. Dots above a diagonal earn
+                    more per running instance than its label. Far right and low: popular but unpaid.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <TemplateScatter
+                    templates={data.templates}
+                    payers={new Map(payouts.data?.byTemplate?.map((t) => [t.templateId, t.payers]))}
+                  />
+                </CardContent>
+              </Card>
+              <Card className="max-lg:border-t lg:col-span-5 lg:border-l lg:pl-8">
+                <CardHeader>
+                  <CardTitle>From deploy to kickback</CardTitle>
+                  <CardDescription>Railway&apos;s counts across all templates, widest first</CardDescription>
+                </CardHeader>
+                <CardContent className="flex-1">
+                  <TemplateFunnel templates={data.templates} payers={payouts.data?.byTemplate?.reduce((s, t) => s + t.payers, 0)} />
+                </CardContent>
+              </Card>
+            </div>
           </Section>
           {payers && <Segments data={data} payers={payers} />}
           {payers && <Payers payers={payers} />}

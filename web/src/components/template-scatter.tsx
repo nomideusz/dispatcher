@@ -9,7 +9,9 @@ import {
   YAxis,
   ZAxis,
 } from "recharts";
+import { useNavigate } from "react-router";
 import { GROUPS, groupOf, Key } from "~/components/chart-kit";
+import { EDGE_CODE, inUse } from "~/lib/catalog";
 import { ChartContainer } from "~/components/ui/chart";
 import { fmtDay, fmtNum, fmtUsd, fmtUsdTick, shortNames } from "~/lib/format";
 import type { TimelineTemplate } from "~/queries/analytics";
@@ -30,7 +32,7 @@ const NONE_BAND = 0.09;
 const RATES = [0.1, 1, 10];
 
 type Dot = TimelineTemplate & {
-  /** Running instances, 0 before metrics were collected. */
+  /** Running instances, 0 before metrics were collected; Edge's left out. */
   live: number;
   x: number;
   y: number;
@@ -44,7 +46,9 @@ type Dot = TimelineTemplate & {
 /** One dot per template: running instances across, last 30 days of kickback
  * up, template size as colour. Parallel diagonals mark what one running
  * instance pays a month, so a dot's distance above or below them is how well its
- * users convert to money. */
+ * users convert to money. Running follows Patterns' use rule (inUse), so
+ * Edge's unpaid surge doesn't stretch the axis. A dot opens its row on
+ * Templates. */
 export function TemplateScatter({
   templates,
   payers,
@@ -52,14 +56,20 @@ export function TemplateScatter({
   templates: TimelineTemplate[];
   payers: Map<string, number>;
 }) {
-  const shown = templates.filter((t) => (t.running ?? 0) > 0 || (t.earned30d ?? 0) > 0);
+  const navigate = useNavigate();
+  const open = (item: unknown) => {
+    const id = (item as { payload?: Dot } | undefined)?.payload?.templateId;
+    if (id) navigate(`/templates#t-${id}`);
+  };
+  const edge = templates.find((t) => t.code === EDGE_CODE);
+  const shown = templates.filter((t) => inUse(t) > 0 || (t.earned30d ?? 0) > 0);
   const hidden = templates.length - shown.length;
   let none = 0;
   const dots: Dot[] = shown.map((t) => {
     const earned = t.earned30d ?? 0;
     // A stable fan of offsets across the row.
     const spread = earned > 0 ? 0 : ((none++ % 5) - 2) / 2;
-    const live = t.running ?? 0;
+    const live = inUse(t);
     return {
       ...t,
       live,
@@ -185,6 +195,8 @@ export function TemplateScatter({
               stroke={g.color}
               strokeWidth={1.5}
               isAnimationActive={false}
+              onClick={open}
+              className="cursor-pointer"
             >
               {labels("top")}
             </Scatter>
@@ -198,6 +210,8 @@ export function TemplateScatter({
               stroke="var(--card)"
               strokeWidth={1.5}
               isAnimationActive={false}
+              onClick={open}
+              className="cursor-pointer"
             >
               {labels("right")}
             </Scatter>
@@ -207,7 +221,9 @@ export function TemplateScatter({
       <p className="text-xs text-muted-foreground">
         {fmtNum(earning.length)} templates earned in the last 30 days, {fmtNum(above)} of them $1+ per
         running instance. {fmtNum(idle.length)} have services running but earned nothing (bottom row)
-        {hidden > 0 ? `; ${fmtNum(hidden)} with neither are hidden` : ""}. Both axes are logarithmic.
+        {hidden > 0 ? `; ${fmtNum(hidden)} with neither are hidden` : ""}. Both axes are logarithmic. Click a dot
+        to open its row on Templates.
+        {edge?.running ? ` Running leaves out ${name(edge.name)}'s ${fmtNum(edge.running)}, as everywhere on this page.` : ""}
       </p>
     </div>
   );
@@ -220,7 +236,7 @@ function DotTip({ active, payload }: { active?: boolean; payload?: { payload: Do
     ["Kickback, 30 days", fmtUsd(d.earned)],
     ["Per running instance", d.live > 0 ? fmtUsd(d.earned / d.live) : "—"],
     ["Paying, 30 days", d.payers != null ? fmtNum(d.payers) : "—"],
-    ["Running instances", d.running != null ? fmtNum(d.running) : "—"],
+    ["Running instances", fmtNum(d.live)],
     ["Active projects", fmtNum(d.activeProjects)],
     ["Projects", fmtNum(d.projects)],
     ["Services", fmtNum(d.services)],

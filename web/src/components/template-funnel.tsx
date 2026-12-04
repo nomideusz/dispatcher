@@ -1,5 +1,6 @@
 import { ChevronRight } from "lucide-react";
-import { fmtNum, fmtUsd } from "~/lib/format";
+import { EDGE_CODE, inUse } from "~/lib/catalog";
+import { fmtNum, fmtUsd, shortName } from "~/lib/format";
 import type { TimelineTemplate } from "~/queries/analytics";
 
 const sum = (xs: (number | null)[]) => xs.reduce<number>((s, x) => s + (x ?? 0), 0);
@@ -19,11 +20,13 @@ export function TemplateFunnel({
   const deployments = sum(templates.map((t) => t.deployments));
   const projects = sum(templates.map((t) => t.projects));
   const active = sum(templates.map((t) => t.activeProjects));
-  const running = sum(templates.map((t) => t.running));
+  // Patterns' use rule: Edge's unpaid surge is left out of running.
+  const running = sum(templates.map(inUse));
+  const edge = templates.find((t) => t.code === EDGE_CODE);
   const earned = sum(templates.map((t) => t.earned30d));
-  // Instances of templates that earned: desktops run hundreds that never pay
-  // (Edge: 550 running, $0), which would sink the per-instance figure.
-  const earningRunning = sum(templates.filter((t) => (t.earned30d ?? 0) > 0).map((t) => t.running));
+  // Instances of templates that earned: desktops run hundreds that never pay,
+  // which would sink the per-instance figure.
+  const earningRunning = sum(templates.filter((t) => (t.earned30d ?? 0) > 0).map(inUse));
 
   const stages = [
     {
@@ -85,8 +88,7 @@ export function TemplateFunnel({
 
       <p className="border-t pt-3 text-xs text-muted-foreground">
         <span className="font-medium text-foreground">{fmtUsd(earned)}</span> kickback in
-        Railway&apos;s 30-day count (the docket adds up our hourly samples, so it can differ a
-        little): <span className="text-foreground">{earningRunning > 0 ? fmtUsd(earned / earningRunning) : "—"}</span>{" "}
+        the last 30 days, the Monthly kickback above: <span className="text-foreground">{earningRunning > 0 ? fmtUsd(earned / earningRunning) : "—"}</span>{" "}
         per running instance of an earning template
         {payers ? (
           <>
@@ -95,6 +97,7 @@ export function TemplateFunnel({
         ) : null}
         . <span className="text-foreground">{fmtNum(running)}</span> service instances running,
         the best read of live use: they agree with the invoices far better than active projects.
+        {edge?.running ? ` That leaves out ${shortName(edge.name)}'s ${fmtNum(edge.running)}; the counts above include it.` : ""}
       </p>
 
       {/* The definitions matter once, then they are noise on a page read daily. */}

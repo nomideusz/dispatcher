@@ -32,7 +32,13 @@ export default function Patterns() {
   const health = useQuery(healthSeriesQuery);
   const data = timeline.data;
   const payers = payouts.data?.payers;
-  const model = useMemo(() => (data && payers ? buildStrategy(data, payers) : null), [data, payers]);
+  // Without payouts the page still builds from the timeline; only the payer
+  // figures and the two payer sections drop out.
+  const noPayers = payouts.isError && !payers;
+  const model = useMemo(
+    () => (data && (payers || noPayers) ? buildStrategy(data, payers ?? null) : null),
+    [data, payers, noPayers],
+  );
   useHashFollow(!!model);
   const sub = "Whether publishing pays, and whether the next hour goes to fixing, upgrading, search or a new template";
 
@@ -43,9 +49,14 @@ export default function Patterns() {
         sub={data ? `${sub} · sampled ${fmtAgo(data.sampledAt, new Date().toISOString())} ago` : sub}
       />
       {(timeline.isPending || (data && !model && payouts.isPending)) && <Skeleton className="h-96 w-full" />}
-      {(timeline.isError || payouts.isError) && (
+      {timeline.isError && (
         <p role="alert" className="text-sm text-(--viz-critical)">
           Couldn&apos;t load analytics. Check that the API is running, then reload.
+        </p>
+      )}
+      {!timeline.isError && noPayers && (
+        <p role="alert" className="text-sm text-(--viz-critical)">
+          Couldn&apos;t load payouts, so paying deployers, What earns and Do payers stay are left out. Reload to try again.
         </p>
       )}
       {timeline.isSuccess && !data && (
@@ -74,8 +85,8 @@ export default function Patterns() {
             </div>
             <EarlyRead verdicts={verdicts.data} />
           </Section>
-          <Segments data={data} payers={payers!} />
-          <Payers payers={payers!} />
+          {payers && <Segments data={data} payers={payers} />}
+          {payers && <Payers payers={payers} />}
           <Section
             id="outcomes"
             title="Templates by outcome"

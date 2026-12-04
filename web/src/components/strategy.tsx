@@ -7,7 +7,7 @@ import { ChartContainer } from "~/components/ui/chart";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableMeter, TableRow, TableRowHead, useSort } from "~/components/ui/table";
 import { VerdictGuide } from "~/components/verdict-guide";
 import { kindLabel } from "~/components/what-to-publish";
-import { ageDays, DAY, daysToPay, earned30, EDGE_CODE, FAIR_CHANCE_DAYS, HEALTH_FLOOR, inUse, lifeOf, notTakenUp, paidCurve, publishedOn, stoppedPaying } from "~/lib/catalog";
+import { ageDays, DAY, daysToPay, earned30, EDGE_CODE, FAIR_CHANCE_DAYS, HEALTH_FLOOR, inUse, idleNow, lifeOf, notTakenUp, paidCurve, publishedOn, stoppedPaying, usedNow } from "~/lib/catalog";
 import { fmtDay, fmtNum, fmtUsd, fmtUsdTick, shortNames } from "~/lib/format";
 import { cn } from "~/lib/utils";
 import { ORIGINS, type TimelineResponse, type TimelineTemplate, type VerdictsResponse } from "~/queries/analytics";
@@ -72,7 +72,9 @@ function batchesOf(templates: TimelineTemplate[]): Batch[] {
 
 export type StrategyModel = ReturnType<typeof buildStrategy>;
 
-export function buildStrategy(data: TimelineResponse, payers: PayerChain[]) {
+/** Payers are null when payouts failed to load: the payer figures are left
+ * out and the rest still builds. */
+export function buildStrategy(data: TimelineResponse, payers: PayerChain[] | null) {
   const { templates, points } = data;
   const batches = batchesOf(templates);
   const today = data.sampledAt.slice(0, 10);
@@ -89,30 +91,35 @@ export function buildStrategy(data: TimelineResponse, payers: PayerChain[]) {
     );
   };
 
+  /** Templates that earned in the 30 days to `end`, over the same 31 dates
+   * as earnedBy. Counted from activity, not Railway's earningTemplates,
+   * which lags a day, so today's figure is the docket's "Earning". */
+  const earningBy = (end: string) => {
+    const from = iso(utc(end) - 30 * DAY);
+    return templates.filter((t) => t.activity.reduce((n, a) => (a.date >= from && a.date <= end ? n + a.earnedCents : n), 0) > 0).length;
+  };
+
   /** The catalog, its payers and its month of kickback, as of the end of a day. */
   const snapshot = (end: string) => {
     const seen = points.filter((p) => p.date <= end);
-    const lastWith = (key: "running" | "earningTemplates") => {
-      for (let i = seen.length - 1; i >= 0; i--) if (seen[i][key] != null) return seen[i];
-      return null;
-    };
-    const sample = lastWith("running");
+    let sample = null;
+    for (let i = seen.length - 1; i >= 0 && !sample; i--) if (seen[i].running != null) sample = seen[i];
     const published = seen[seen.length - 1]?.published ?? 0;
     const endMs = utc(end);
-    const paying = payers.filter(
+    const paying = payers?.filter(
       (p) => Date.parse(p.firstAt) <= endMs + DAY && endMs <= Date.parse(p.nextDueAt) + PAYER_GRACE,
     );
     // Those on a second or later invoice by then: the kickback that repeats.
-    const repeat = paying.filter((p) => invoicesBy(p, endMs + DAY) >= 2).length;
+    const repeat = paying ? paying.filter((p) => invoicesBy(p, endMs + DAY) >= 2).length : null;
     const earned = earnedBy(end);
     const total = earned.reduce((s, v) => s + v, 0);
     return {
       published,
-      earning: lastWith("earningTemplates")?.earningTemplates ?? null,
+      earning: earningBy(end),
       running: sample ? (sample.running ?? 0) - (sample.edgeRunning ?? 0) : null,
-      paying: paying.length,
+      paying: paying ? paying.length : null,
       repeat,
-      firstInvoice: paying.length - repeat,
+      firstInvoice: paying && repeat != null ? paying.length - repeat : null,
       total,
       ...Object.fromEntries(earned.map((v, i) => [`b${i}`, v])),
     };
@@ -180,24 +187,27 @@ export function buildStrategy(data: TimelineResponse, payers: PayerChain[]) {
 
 /** Where every template stands today. Exactly one row per template. */
 export function tiersOf(templates: TimelineTemplate[], nowMs: number) {
-  const running = (t: TimelineTemplate) => t.running ?? 0;
   const defs: { label: string; hint: string; has: (t: TimelineTemplate) => boolean }[] = [
     { label: "Earning $5+", hint: "in the last 30 days", has: (t) => earned30(t) >= 5 },
     { label: "Earning under $5", hint: "in the last 30 days", has: (t) => earned30(t) > 0 && earned30(t) < 5 },
-    { label: "In use, not paying", hint: "services running, nothing earned in 30 days", has: (t) => earned30(t) === 0 && running(t) > 0 },
+    {
+      label: "In use, not paying",
+      hint: "services running or a project active, nothing earned in 30 days",
+      has: (t) => earned30(t) === 0 && usedNow(t),
+    },
     {
       label: "Stopped paying",
-      hint: "paid before, nothing running or earned in 30 days",
+      hint: "paid before, nothing in use or earned in 30 days",
       has: (t) => stoppedPaying(t),
     },
     {
       label: "Too young to call",
-      hint: `under ${FAIR_CHANCE_DAYS} days old, never paid, nothing running`,
-      has: (t) => earned30(t) === 0 && running(t) === 0 && !t.firstPaidAt && !notTakenUp(t, nowMs),
+      hint: `under ${FAIR_CHANCE_DAYS} days old, never paid, nothing in use`,
+      has: (t) => idleNow(t) && !t.firstPaidAt && !notTakenUp(t, nowMs),
     },
     {
       label: "Not taken up",
-      hint: `${FAIR_CHANCE_DAYS}+ days old, never paid, nothing running`,
+      hint: `${FAIR_CHANCE_DAYS}+ days old, never paid, nothing in use`,
       has: (t) => notTakenUp(t, nowMs),
     },
   ];
@@ -208,7 +218,17 @@ export function tiersOf(templates: TimelineTemplate[], nowMs: number) {
       rows,
       earned: rows.reduce((s, t) => s + earned30(t), 0),
       running: rows.reduce((s, t) => s + inUse(t), 0),
-      biggest: [...rows].sort((a, b) => earned30(b) - earned30(a) || inUse(b) - inUse(a)).slice(0, 3),
+      // Rows with no money and no use tie on both, so the last paid and then
+      // the newest come first instead of whatever order the API sent.
+      biggest: [...rows]
+        .sort(
+          (a, b) =>
+            earned30(b) - earned30(a) ||
+            inUse(b) - inUse(a) ||
+            (b.lastPaidAt ?? "").localeCompare(a.lastPaidAt ?? "") ||
+            publishedOn(b).localeCompare(publishedOn(a)),
+        )
+        .slice(0, 3),
       unhealthy: rows.filter((t) => t.health != null && t.health < HEALTH_FLOOR).length,
     };
   });
@@ -339,7 +359,7 @@ export function Trend({ data, model }: { data: TimelineResponse; model: Strategy
           title="Templates"
           keyItems={[
             { label: "Published", color: "var(--chart-other)", line: true, value: fmtNum(last.published) },
-            { label: "Earning", color: "var(--chart-1)", line: true, value: fmtNum(last.earning ?? 0) },
+            { label: "Earning", color: "var(--chart-1)", line: true, value: fmtNum(last.earning) },
           ]}
         >
           <LineChart {...sync} aria-label="Templates published and earning, week by week">
@@ -389,11 +409,12 @@ export function Trend({ data, model }: { data: TimelineResponse; model: Strategy
           </LineChart>
         </Panel>
 
+        {last.paying != null && (
         <Panel
           title="Paying deployers"
           keyItems={[
-            { label: "Paid before", color: "var(--chart-1)", value: fmtNum(last.repeat) },
-            { label: "On a first invoice", color: "var(--chart-other)", value: fmtNum(last.firstInvoice) },
+            { label: "Paid before", color: "var(--chart-1)", value: fmtNum(last.repeat ?? 0) },
+            { label: "On a first invoice", color: "var(--chart-other)", value: fmtNum(last.firstInvoice ?? 0) },
           ]}
         >
           <AreaChart {...sync} aria-label="Paying deployers, those who paid before and those on a first invoice, week by week">
@@ -411,7 +432,7 @@ export function Trend({ data, model }: { data: TimelineResponse; model: Strategy
                   format={fmtNum}
                   footer={(l) => {
                     const w = weeks.find((x) => x.week === l);
-                    return w ? <>Paying <span className="tabular-nums text-foreground">{fmtNum(w.paying)}</span></> : null;
+                    return w?.paying != null ? <>Paying <span className="tabular-nums text-foreground">{fmtNum(w.paying)}</span></> : null;
                   }}
                 />
               )}
@@ -420,13 +441,20 @@ export function Trend({ data, model }: { data: TimelineResponse; model: Strategy
             <Area name="On a first invoice" type="stepAfter" dataKey="firstInvoice" stackId="p" stroke="var(--card)" strokeWidth={1} fill="var(--chart-other)" fillOpacity={1} isAnimationActive={false} />
           </AreaChart>
         </Panel>
+        )}
       </div>
 
       <p className="text-xs text-muted-foreground">
         Deploys count whole weeks, so the one under way and the one tracking began in are left out, and the key shows the last whole week.
         “Have paid” means at any time so far, so a template that paid late counts in its earlier weeks too.
-        Paying deployers are read from invoices: <Fig>{fmtNum(last.paying)}</Fig> now, <Fig>{signedNum(last.paying - monthAgo.paying)}</Fig> in 30 days.
-        Those who paid before are the kickback that repeats.
+        {last.paying != null && monthAgo.paying != null ? (
+          <>
+            {" "}Paying deployers are read from invoices: <Fig>{fmtNum(last.paying)}</Fig> now, <Fig>{signedNum(last.paying - monthAgo.paying)}</Fig> in 30 days.
+            Those who paid before are the kickback that repeats.
+          </>
+        ) : (
+          " Paying deployers are left out: payouts didn't load."
+        )}
         {edge?.running
           ? ` Deploys and running instances leave out ${name(edge.name)} (${fmtNum(edge.running)} running), whose mid-October surge would flatten every other week; it has earned ${fmtUsd(earned30(edge))} so far.`
           : ""}
@@ -682,6 +710,9 @@ export function CatalogTiers({ data }: { data: TimelineResponse }) {
   const name = shortNames(templates.map((t) => t.name));
   const tiers = tiersOf(templates, Date.parse(data.sampledAt));
   const edge = templates.find((t) => t.code === EDGE_CODE);
+  const stopped = templates
+    .filter(stoppedPaying)
+    .sort((a, b) => (b.lastPaidAt ?? "").localeCompare(a.lastPaidAt ?? ""));
   return (
     <section className="min-w-0 space-y-2">
       <Table rows={tiers.length} className="min-w-[34rem] sm:min-w-[44rem]">
@@ -718,6 +749,22 @@ export function CatalogTiers({ data }: { data: TimelineResponse }) {
           ))}
         </TableBody>
       </Table>
+      {stopped.length > 0 && (
+        <p className="text-sm text-muted-foreground">
+          Stopped paying:{" "}
+          {stopped.map((t, i) => (
+            <span key={t.templateId}>
+              {i > 0 && ", "}
+              <Link to={`/templates#t-${t.templateId}`} className="text-foreground underline decoration-current/40 underline-offset-3 hover:decoration-current">
+                {name(t.name)}
+              </Link>
+              {t.lastPaidAt && <> last paid {fmtDay(t.lastPaidAt.slice(0, 10))}</>}
+              {t.health != null && t.health < HEALTH_FLOOR && <>, health {t.health.toFixed(0)}%</>}
+            </span>
+          ))}
+          . Each had a deployer who paid, then left, so it may be broken; look at its health and upgrades before the ones nobody took up.
+        </p>
+      )}
       {edge?.running ? (
         <p className="text-xs text-muted-foreground">
           Running leaves out {name(edge.name)}&apos;s <Fig>{fmtNum(edge.running)}</Fig>, mostly from a mid-October surge. It
@@ -761,7 +808,7 @@ export function NotTakenUp({ data }: { data: TimelineResponse }) {
     <section className="min-w-0 space-y-2 pt-4">
       <h3 className="text-base font-semibold">Not taken up, by name</h3>
       <p className="max-w-[80ch] text-sm text-muted-foreground">
-        <Fig>{fmtNum(idle.length)}</Fig> templates past day {FAIR_CHANCE_DAYS} with nothing running that have never paid:{" "}
+        <Fig>{fmtNum(idle.length)}</Fig> templates past day {FAIR_CHANCE_DAYS} that have never paid and have nothing in use:{" "}
         {tally.map(([k, n], i) => (
           <span key={k}>
             {i > 0 && ", "}
@@ -778,7 +825,7 @@ export function NotTakenUp({ data }: { data: TimelineResponse }) {
             {head("origin", "Origin", { className: "max-sm:hidden" })}
             {head("services", "Services", { numeric: true, className: "max-sm:hidden" })}
             {head("age", "Days old", { numeric: true })}
-            {head("projects", "Deploys", { numeric: true, hint: "Projects other people ever created from it; none is running now" })}
+            {head("projects", "Deploys", { numeric: true, hint: "Projects other people ever created from it; none is active now" })}
           </TableRow>
         </TableHeader>
         <TableBody>

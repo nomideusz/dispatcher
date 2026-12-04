@@ -18,8 +18,12 @@ export const ageDays = (t: TimelineTemplate, now: number) => (now - Date.parse(p
 export const earned30 = (t: TimelineTemplate) => t.earned30d ?? 0;
 /** Running instances that count as use: Edge's surge is left out. */
 export const inUse = (t: TimelineTemplate) => (t.code === EDGE_CODE ? 0 : (t.running ?? 0));
-/** Nothing running and nothing earned in 30 days. */
-const idleNow = (t: TimelineTemplate) => earned30(t) === 0 && (t.running ?? 0) === 0;
+/** Someone is using it now: an instance running or a project still active.
+ * A project can be active with nothing running (a sleeping or crashed
+ * service), and that still counts as taken up. */
+export const usedNow = (t: TimelineTemplate) => (t.running ?? 0) > 0 || t.activeProjects > 0;
+/** Not in use and nothing earned in 30 days. */
+export const idleNow = (t: TimelineTemplate) => earned30(t) === 0 && !usedNow(t);
 /** Old enough to judge, idle now, and never paid: a template that paid once
  * was taken up, then dropped, which is stoppedPaying. */
 export const notTakenUp = (t: TimelineTemplate, now: number) =>

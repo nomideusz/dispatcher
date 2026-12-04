@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { Fig, Section } from "~/components/page";
 import { best, kindLabel, segmentsOf, sizeLabel } from "~/components/what-to-publish";
-import { ageDays, earned30, EDGE_CODE, FAIR_CHANCE_DAYS, HEALTH_FLOOR, notTakenUp } from "~/lib/catalog";
+import { ageDays, earned30, EDGE_CODE, FAIR_CHANCE_DAYS, HEALTH_FLOOR, notTakenUp, stoppedPaying } from "~/lib/catalog";
 import { FIX_TEST_DEPLOYS, readHealth } from "~/lib/health";
 import { fmtNum, fmtUsd, shortName, shortNames } from "~/lib/format";
 import type { HealthSeries, TimelineResponse, TimelineTemplate } from "~/queries/analytics";
@@ -25,6 +25,9 @@ type Lever = {
   figure: string | null;
   /** Its data failed to load, so the figure and evidence can't be trusted. */
   failed?: boolean;
+  /** Its evidence reads data still loading; until then it shows nothing
+   * rather than counts of an empty list. */
+  pending?: boolean;
   unit: string;
   evidence: ReactNode;
   to: string;
@@ -77,6 +80,8 @@ export function Levers({
   const fixUntested = fixState("untested", "fellSinceFix");
   const fixNotHeld = fixState("notHeld");
   const sickIdle = sick.filter((t) => earned(t) === 0 && (t.running ?? 0) > 0);
+  // Paid once, nothing in use now: a deployer left, which a break can explain.
+  const stopped = templates.filter(stoppedPaying).sort((a, b) => (b.lastPaidAt ?? "").localeCompare(a.lastPaidAt ?? ""));
 
   // Upgrades: the queue's own "behind" rule, so counts match the Upgrades page.
   const behindIds = new Set((upgrades ?? []).filter((u) => u.behind === "minor" || u.behind === "patch").map((u) => u.templateId));
@@ -140,8 +145,10 @@ export function Levers({
               )}
             </>
           )}
-          ; <Fig>{fmtNum(sickIdle.length)}</Fig> have instances running but earn nothing. Health also orders search
-          results among listings with the same name.
+          ; <Fig>{fmtNum(sickIdle.length)}</Fig> have instances running but earn nothing.
+          {stopped.length > 0 &&
+            ` ${list(stopped.slice(0, 3).map((t) => name(t.name)))}${stopped.length > 3 ? ` +${stopped.length - 3}` : ""} paid before and ${stopped.length === 1 ? "has" : "have"} nothing in use now, worth a check that ${stopped.length === 1 ? "it" : "they"} still deploy${stopped.length === 1 ? "s" : ""}.`}{" "}
+          Health also orders search results among listings with the same name.
         </>
       ),
       to: "/health",
@@ -152,6 +159,7 @@ export function Levers({
       name: "Upgrade",
       figure: upgrades ? fmtUsd(behindEarning.reduce((s, t) => s + earned(t), 0)) : null,
       failed: failed.upgrades,
+      pending: !upgrades,
       unit: "a month on earners behind on upgrades",
       evidence: (
         <>
@@ -174,6 +182,7 @@ export function Levers({
       name: "Climb search",
       figure: search ? fmtNum(weak.length) : null,
       failed: failed.search,
+      pending: !search,
       unit: `keywords where ours ranks below #${TOP} or dropped out`,
       evidence: (
         <>
@@ -198,6 +207,7 @@ export function Levers({
       name: "Win back listings",
       figure: candidates ? fmtNum(toRivals) : null,
       failed: failed.candidates,
+      pending: !candidates,
       unit: "deploys in 90 days went to rivals' listings of apps we publish",
       evidence: (
         <>
@@ -234,9 +244,13 @@ export function Levers({
               <Fig>{fmtUsd(topSize.typical)}</Fig> a typical template in its first {FAIR_CHANCE_DAYS} days.
             </>
           )}{" "}
-          {shortlist.length
-            ? `Shortlisted: ${list(shortlist.slice(0, 3).map((g) => shortName(g.leader.name)))}${shortlist.length > 3 ? ` +${shortlist.length - 3}` : ""}.`
-            : "Nothing shortlisted."}
+          {!candidates
+            ? failed.candidates
+              ? "The shortlist didn't load."
+              : null
+            : shortlist.length
+              ? `Shortlisted: ${list(shortlist.slice(0, 3).map((g) => shortName(g.leader.name)))}${shortlist.length > 3 ? ` +${shortlist.length - 3}` : ""}.`
+              : "Nothing shortlisted."}
         </>
       ),
       to: "/candidates",
@@ -246,7 +260,7 @@ export function Levers({
       key: "prune",
       name: "Stop maintaining",
       figure: fmtNum(notTaken.length),
-      unit: `templates ${FAIR_CHANCE_DAYS}+ days old, never paid, nothing running`,
+      unit: `templates ${FAIR_CHANCE_DAYS}+ days old, never paid, nothing in use`,
       evidence: (
         <>
           {upgrades && (
@@ -280,7 +294,7 @@ export function Levers({
               <div className="text-xs text-muted-foreground">{l.unit}</div>
             </div>
             <p className="text-sm text-muted-foreground sm:col-start-3 lg:col-start-auto">
-              {l.figure == null && l.failed ? "Couldn't load this one. Reload to try again; the other levers stand." : l.evidence}
+              {l.pending ? (l.failed ? "Couldn't load this one. Reload to try again; the other levers stand." : null) : l.evidence}
             </p>
             {l.to.startsWith("#") ? (
               <a href={l.to} className="text-sm text-primary underline sm:col-start-3 lg:col-start-auto lg:text-right">

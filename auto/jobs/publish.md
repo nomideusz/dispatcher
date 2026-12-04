@@ -1,6 +1,6 @@
 Publish the template drafts the owner approved.
 
-The approved list is `~/dev/railway-templates/publish-approved.txt`, one directory per line; `python3 -I ~/dev/apps/dispatcher/auto/approved.py` (run from `~/dev/railway-templates`) says which are waiting and how many slots are free. Publish only directories on that list, oldest draft first, and only as many as there are free slots.
+The approved list is `~/dev/railway-templates/publish-approved.txt`, one directory per line; `python3 -I ~/dev/apps/dispatcher/auto/approved.py` (run from `~/dev/railway-templates`) says which are waiting and how many slots are free. Publish only directories on that list, in list order (top first: the list is ranked by what a slot buys), and only as many as there are free slots.
 
 For each one, follow `~/dev/railway-templates/PUBLISHING.md`:
 1. Confirm the slug its `short_name` mints is still unclaimed (`/deploy/SLUG?x=1` is 404 and gql `template(code:)` says "Template not found"). If someone took it, do not publish: report it and leave it on the list.

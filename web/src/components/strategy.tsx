@@ -7,7 +7,7 @@ import { ChartContainer } from "~/components/ui/chart";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableMeter, TableRow, TableRowHead, useSort } from "~/components/ui/table";
 import { VerdictGuide } from "~/components/verdict-guide";
 import { kindLabel } from "~/components/what-to-publish";
-import { ageDays, DAY, daysToPay, earned30, EDGE_CODE, FAIR_CHANCE_DAYS, HEALTH_FLOOR, inUse, lifeOf, notTakenUp, paidCurve, publishedOn } from "~/lib/catalog";
+import { ageDays, DAY, daysToPay, earned30, EDGE_CODE, FAIR_CHANCE_DAYS, HEALTH_FLOOR, inUse, lifeOf, notTakenUp, paidCurve, publishedOn, stoppedPaying } from "~/lib/catalog";
 import { fmtDay, fmtNum, fmtUsd, fmtUsdTick, shortNames } from "~/lib/format";
 import { cn } from "~/lib/utils";
 import { ORIGINS, type TimelineResponse, type TimelineTemplate, type VerdictsResponse } from "~/queries/analytics";
@@ -186,13 +186,18 @@ export function tiersOf(templates: TimelineTemplate[], nowMs: number) {
     { label: "Earning under $5", hint: "in the last 30 days", has: (t) => earned30(t) > 0 && earned30(t) < 5 },
     { label: "In use, not paying", hint: "services running, nothing earned in 30 days", has: (t) => earned30(t) === 0 && running(t) > 0 },
     {
+      label: "Stopped paying",
+      hint: "paid before, nothing running or earned in 30 days",
+      has: (t) => stoppedPaying(t),
+    },
+    {
       label: "Too young to call",
-      hint: `under ${FAIR_CHANCE_DAYS} days old, nothing running`,
-      has: (t) => earned30(t) === 0 && running(t) === 0 && !notTakenUp(t, nowMs),
+      hint: `under ${FAIR_CHANCE_DAYS} days old, never paid, nothing running`,
+      has: (t) => earned30(t) === 0 && running(t) === 0 && !t.firstPaidAt && !notTakenUp(t, nowMs),
     },
     {
       label: "Not taken up",
-      hint: `${FAIR_CHANCE_DAYS}+ days old, nothing running or earned`,
+      hint: `${FAIR_CHANCE_DAYS}+ days old, never paid, nothing running`,
       has: (t) => notTakenUp(t, nowMs),
     },
   ];
@@ -756,7 +761,7 @@ export function NotTakenUp({ data }: { data: TimelineResponse }) {
     <section className="min-w-0 space-y-2 pt-4">
       <h3 className="text-base font-semibold">Not taken up, by name</h3>
       <p className="max-w-[80ch] text-sm text-muted-foreground">
-        <Fig>{fmtNum(idle.length)}</Fig> templates past day {FAIR_CHANCE_DAYS} with nothing running and nothing earned:{" "}
+        <Fig>{fmtNum(idle.length)}</Fig> templates past day {FAIR_CHANCE_DAYS} with nothing running that have never paid:{" "}
         {tally.map(([k, n], i) => (
           <span key={k}>
             {i > 0 && ", "}

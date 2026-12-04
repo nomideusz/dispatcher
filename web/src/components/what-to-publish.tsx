@@ -221,7 +221,7 @@ export type Segment = {
   earned: number;
   /** Templates at least FAIR_CHANCE_DAYS old, the ones typical averages. */
   mature: number;
-  /** Of the mature ones, those with nothing running and nothing earned. */
+  /** Of the mature ones, those with nothing running that have never paid. */
   dead: number;
   /** Mean kickback in a template's first FAIR_CHANCE_DAYS, over the mature
    * ones less the top earner; null under MIN_MATURE. Every template is read
@@ -376,7 +376,7 @@ function SegmentTable({
             {head("back", "Come back", { numeric: true, hint: "Payers who paid a second invoice, of those whose second fell due" })}
             {head("paid30", "Paid by 30d", { numeric: true, hint: "Share of templates that earned within 30 days of publishing; blank under five templates that old", className: few })}
             {head("per", "First 45d", { numeric: true, hint: "Typical kickback in a template's first 45 days, over templates at least that old, the row's top earner left out; blank under three that old", className: few })}
-            {head("dead", "Not taken up", { numeric: true, hint: "Templates 45+ days old with nothing running and nothing earned, of all that old", className: few })}
+            {head("dead", "Not taken up", { numeric: true, hint: "Templates 45+ days old with nothing running that have never paid, of all that old", className: few })}
           </TableRow>
         </TableHeader>
         <TableBody>

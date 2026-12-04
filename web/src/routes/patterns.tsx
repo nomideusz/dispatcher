@@ -79,7 +79,7 @@ export default function Patterns() {
           <Section
             id="outcomes"
             title="Templates by outcome"
-            text="Every template in exactly one row. Earners are worth repairing, in-use ones may be one fix from paying, and those nobody took up after 45 days cost upkeep for nothing."
+            text="Every template in exactly one row. Earners are worth repairing, in-use ones may be one fix from paying, those that stopped paying lost the users they had, and those nobody took up after 45 days cost upkeep for nothing."
           >
             <CatalogTiers data={data} />
             <div id="idle" className="scroll-mt-4 lg:scroll-mt-20">

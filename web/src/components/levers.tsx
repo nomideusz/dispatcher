@@ -246,7 +246,7 @@ export function Levers({
       key: "prune",
       name: "Stop maintaining",
       figure: fmtNum(notTaken.length),
-      unit: `templates ${FAIR_CHANCE_DAYS}+ days old with nothing running or earned`,
+      unit: `templates ${FAIR_CHANCE_DAYS}+ days old, never paid, nothing running`,
       evidence: (
         <>
           {upgrades && (

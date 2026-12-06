@@ -245,6 +245,14 @@ func checkReadmeLinks(db *gorm.DB) error {
 	if err != nil {
 		return err
 	}
+	return replaceReadmeLinks(db, rows)
+}
+
+// replaceReadmeLinks swaps the readme_links table for rows in one transaction.
+// The batch insert must not open its own: past one batch gorm nests it as a
+// SAVEPOINT, which DuckDB rejects ("syntax error at or near SAVEPOINT"), and
+// that failed every check once the readmes held more than 500 links.
+func replaceReadmeLinks(db *gorm.DB, rows []ReadmeLink) error {
 	return db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec("DELETE FROM readme_links").Error; err != nil {
 			return err
@@ -252,7 +260,7 @@ func checkReadmeLinks(db *gorm.DB) error {
 		if len(rows) == 0 {
 			return nil
 		}
-		return tx.CreateInBatches(&rows, 500).Error
+		return tx.Session(&gorm.Session{SkipDefaultTransaction: true}).CreateInBatches(&rows, 500).Error
 	})
 }
 

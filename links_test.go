@@ -118,3 +118,24 @@ func TestLinkReportPutsBrokenFirst(t *testing.T) {
 		t.Fatalf("order = %q, %q", rep.Problems[0].Problem, rep.Problems[1].Problem)
 	}
 }
+
+// More than one batch of links must store: gorm nests a multi-batch insert as
+// a SAVEPOINT, which DuckDB rejects.
+func TestReplaceReadmeLinksPastOneBatch(t *testing.T) {
+	db := openDB(filepath.Join(t.TempDir(), "links.duckdb"))
+	rows := make([]ReadmeLink, 1201)
+	for i := range rows {
+		rows[i] = ReadmeLink{CheckedAt: time.Now().UTC(), TemplateID: "t", URL: "https://example.com/" + string(rune('a'+i%26))}
+	}
+	if err := replaceReadmeLinks(db, rows); err != nil {
+		t.Fatalf("first replace: %v", err)
+	}
+	if err := replaceReadmeLinks(db, rows[:3]); err != nil {
+		t.Fatalf("second replace: %v", err)
+	}
+	var n int64
+	db.Model(&ReadmeLink{}).Count(&n)
+	if n != 3 {
+		t.Fatalf("rows = %d, want 3", n)
+	}
+}

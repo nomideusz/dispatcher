@@ -12,6 +12,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 )
 
 var client = &http.Client{
@@ -367,18 +369,35 @@ const templateMetricsQuery = `query templateMetrics($id: String!) {
 // template. Railway exposes only templateMetrics(id: String!), not a list/ids
 // resolver, and rejects unpublished templates, so callers pass only IDs whose
 // fresh workspaceTemplates status is PUBLISHED.
+// templateMetricsWorkers bounds the concurrent templateMetrics calls. Railway
+// has no batch form, and one by one ~255 calls at ~0.24 s each from Contabo
+// overran the collector's minute on every tick from 2026-12-06 16:08 UTC.
+const templateMetricsWorkers = 6
+
 func getTemplateMetrics(ctx context.Context, accessToken string, templateIDs []string) (map[string]templateMetrics, error) {
-	metricsByTemplate := make(map[string]templateMetrics, len(templateIDs))
 	endpoint := railwayGraphQLInternalURL + "?q=templateMetrics"
-	for _, templateID := range templateIDs {
-		var data struct {
-			Metrics templateMetrics `json:"templateMetrics"`
-		}
-		if err := graphqlRequest(ctx, endpoint, accessToken, templateMetricsQuery,
-			map[string]any{"id": templateID}, &data); err != nil {
-			return nil, fmt.Errorf("template metrics for %s: %w", templateID, err)
-		}
-		metricsByTemplate[templateID] = data.Metrics
+	results := make([]templateMetrics, len(templateIDs))
+	g, ctx := errgroup.WithContext(ctx)
+	g.SetLimit(templateMetricsWorkers)
+	for i, templateID := range templateIDs {
+		g.Go(func() error {
+			var data struct {
+				Metrics templateMetrics `json:"templateMetrics"`
+			}
+			if err := graphqlRequest(ctx, endpoint, accessToken, templateMetricsQuery,
+				map[string]any{"id": templateID}, &data); err != nil {
+				return fmt.Errorf("template metrics for %s: %w", templateID, err)
+			}
+			results[i] = data.Metrics
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	metricsByTemplate := make(map[string]templateMetrics, len(templateIDs))
+	for i, templateID := range templateIDs {
+		metricsByTemplate[templateID] = results[i]
 	}
 	return metricsByTemplate, nil
 }

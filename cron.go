@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"sync"
@@ -198,18 +197,26 @@ func collectTemplateSnapshots(db *gorm.DB) error {
 		return fmt.Errorf("load template metrics: %w", err)
 	}
 
+	// The Railway calls above can use most of their minute, so the database
+	// work gets its own budget rather than whatever is left of it.
+	cancel()
+	ctx, cancel = context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
 	sampledAt := time.Now().UTC()
-	previous := make(map[string]TemplateSnapshot, len(templates))
-	for _, t := range templates {
-		snapshot, err := gorm.G[TemplateSnapshot](db).
-			Where("template_id = ?", t.ID).
-			Order("sampled_at DESC, id DESC").
-			First(ctx)
-		if err == nil {
-			previous[t.ID] = snapshot
-		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
-		}
+	// One pass over the table for every template's latest row: a query per
+	// template scanned the whole table each time and, as it grew, ran the
+	// collector past its deadline on every tick (2026-12-06).
+	var latest []TemplateSnapshot
+	if err := db.WithContext(ctx).Raw(`
+		SELECT * FROM template_snapshots
+		QUALIFY ROW_NUMBER() OVER (PARTITION BY template_id ORDER BY sampled_at DESC, id DESC) = 1`).
+		Scan(&latest).Error; err != nil {
+		return fmt.Errorf("load previous snapshots: %w", err)
+	}
+	previous := make(map[string]TemplateSnapshot, len(latest))
+	for _, snapshot := range latest {
+		previous[snapshot.TemplateID] = snapshot
 	}
 	snapshots := make([]TemplateSnapshot, 0, len(templates))
 	for _, t := range templates {

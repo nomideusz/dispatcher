@@ -12,7 +12,7 @@
 #   publish   publish drafts the owner approved              (jobs/publish.md)
 #   upgrades  read the upgrade queue, report only            (jobs/upgrades.md)
 #   recheck   old skips whose reason may have changed        (jobs/recheck.md)
-#   once-NAME a one-off job with the brief jobs/once/NAME.md (helpers in jobs/once/NAME/);
+#   once-NAME a one-off job with the brief jobs/once/NAME.md (helpers in jobs/once/NAME/), 4 h limit;
 #             hp starts it from a one-off timer, and the brief moves to jobs/once/done/ once it ends well
 #   JOB-retry the run JOB owes after a usage limit; nothing happens if none is owed
 # A job stopped by the Claude usage limit exits 76 and prints "retry-at @EPOCH"; hp then sets
@@ -139,7 +139,7 @@ case "$JOB" in
     case "${JOB#once-}" in *[!a-z0-9-]* | "") echo "bad one-off name: '$JOB'"; exit 2 ;; esac
     BRIEF="$AUTO/jobs/once/${JOB#once-}.md"
     [ -f "$BRIEF" ] || { echo "no brief for $JOB: $BRIEF (already done?)"; exit 0; }
-    LIMIT=3h; WAIT=7200; NEEDS_GH=1 ;;
+    LIMIT=4h; WAIT=7200; NEEDS_GH=1 ;;
   *) echo "unknown job: '$JOB' (ping idle doctor status scout monitor build publish upgrades recheck)"; exit 2 ;;
 esac
 

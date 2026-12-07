@@ -27,9 +27,13 @@ const recoveryHold = 6 * time.Hour
 // instance flapping, not failures something had to clear.
 const recoveryDip = 6 * time.Hour
 
-// Railway reports the deploy count in a daily batch, so a redeploy just
-// before a return can show up to a day later: deploys are read this long
-// after the return when judging whether a push was taken.
+// Health is a live score, so a deploy that cleared the failures comes within
+// hours of the return: a push counts as taken only when the deploy count
+// rose from this long before the return (or the push, if later) ...
+const deployNear = 6 * time.Hour
+
+// ... to this long after it: Railway reports the count in a daily batch, so a
+// deploy just before the return shows up to a day later.
 const deployLag = 26 * time.Hour
 
 // healthPoint is one hourly reading.
@@ -68,9 +72,9 @@ type Recovery struct {
 	// FixedOn and UpgradedOn are the template's recorded fix and upgrade
 	// days, when they fall between the day before the dip and the return.
 	// A push is only credited when it was taken: FixTaken and UpgradeTaken
-	// say the deploy count rose between the push and a day after the return
-	// (the count arrives in a daily batch). A push nobody deployed can't
-	// have cleared anything, whatever its timing.
+	// say the deploy count rose close to the return and after the push (see
+	// pushTaken). A push nobody deployed can't have cleared anything,
+	// whatever its timing.
 	FixedOn      string   `json:"fixedOn,omitempty"`
 	FixTaken     bool     `json:"fixTaken"`
 	UpgradedOn   string   `json:"upgradedOn,omitempty"`
@@ -230,11 +234,20 @@ func loadRecoveries(ctx context.Context, db *gorm.DB) ([]Recovery, error) {
 	return kept, nil
 }
 
-// pushTaken says whether anyone deployed after a push: the deploy count a day
-// after the return (deployLag) is above the count when the push went out.
-// Unknown counts credit nothing.
+// pushTaken says whether a deploy after the push came close to the return:
+// the count rose from deployNear before the return (or the push, if later)
+// to deployLag after it. A deploy weeks earlier that left health down did
+// not clear it, and a push after the return can't have. Unknown counts
+// credit nothing.
 func pushTaken(ps []healthPoint, pushedAt, recoveredAt time.Time) bool {
-	before, after := deploysAt(ps, pushedAt), deploysAt(ps, recoveredAt.Add(deployLag))
+	if pushedAt.After(recoveredAt) {
+		return false
+	}
+	from := recoveredAt.Add(-deployNear)
+	if pushedAt.After(from) {
+		from = pushedAt
+	}
+	before, after := deploysAt(ps, from), deploysAt(ps, recoveredAt.Add(deployLag))
 	return before != nil && after != nil && *after > *before
 }
 

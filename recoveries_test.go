@@ -72,6 +72,14 @@ func TestPushTaken(t *testing.T) {
 	if pushTaken(ps, t0.Add(49*time.Hour), t0.Add(60*time.Hour)) {
 		t.Error("no deploy after the push")
 	}
+	// Pushed at hour 1, back at hour 60: the deploy at hour 48 came long
+	// before the return and left health down, so it didn't clear it.
+	if pushTaken(ps, t0.Add(time.Hour), t0.Add(60*time.Hour)) {
+		t.Error("a deploy well before the return should not count")
+	}
+	if pushTaken(ps, t0.Add(50*time.Hour), t0.Add(30*time.Hour)) {
+		t.Error("a push after the return can't count")
+	}
 	if pushTaken([]healthPoint{{SampledAt: t0}, {SampledAt: t0.Add(time.Hour), Deployments: n(3)}}, t0, t0) {
 		t.Error("an unknown count credits nothing")
 	}

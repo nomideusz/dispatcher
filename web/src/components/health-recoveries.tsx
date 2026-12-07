@@ -29,8 +29,8 @@ function wayOf(r: Recovery): Way {
 }
 
 const WAYS: Record<Way, { label: string; text: string }> = {
-  fix: { label: "After a fix", text: "a recorded health fix went out during the dip and someone deployed after it" },
-  upgrade: { label: "After an upgrade", text: "an upgrade went out during the dip and someone deployed after it, with no taken fix" },
+  fix: { label: "After a fix", text: "a recorded health fix went out during the dip and a deploy came within hours of the return" },
+  upgrade: { label: "After an upgrade", text: "an upgrade went out during the dip and a deploy came within hours of the return, with no taken fix" },
   replaced: {
     label: "New deploys",
     text: `${REPLACED}+ new projects from the low to the return pushed the failing deploys out of the scored ${SCORED_DEPLOYS}`,
@@ -112,8 +112,8 @@ export function HealthRecoveries() {
       <p className="text-sm text-muted-foreground">
         {fmtNum(all.length)} returns to 100, {fmtNum(stillAt100)} of them still at 100. {fmtNum(few)} rest on {FEW} or fewer
         running projects (dimmed): there the score is a few people&apos;s services and the way back is mostly what they did,
-        so they say little about what fixes a template. A fix or upgrade counts only when the deploy count rose after
-        it. Press a name for its hour-by-hour detail below.
+        so they say little about what fixes a template. A fix or upgrade counts only when a deploy after it came within
+        hours of the return. Press a name for its hour-by-hour detail below.
       </p>
       <Table rows={rows.length} limit={50} className="min-w-[56rem]">
         <TableHeader>
@@ -124,7 +124,7 @@ export function HealthRecoveries() {
             {head("under", "Under 100", { numeric: true, hint: "From the first reading under 100 to the first back at 100; ≥ when it was already down when our snapshots begin" })}
             {head("back", "Back at 100")}
             {head("held", "Held", { numeric: true, hint: "How long it stayed at exactly 100 after coming back" })}
-            {head("way", "Way back", { hint: "What most likely cleared the failures: a fix or upgrade in the dip that someone deployed after, else the new projects from the low to the return" })}
+            {head("way", "Way back", { hint: "What most likely cleared the failures: a fix or upgrade in the dip with a deploy close to the return, else the new projects from the low to the return" })}
             <TableHead>In the dip</TableHead>
             {head("now", "Now", { numeric: true })}
           </TableRow>

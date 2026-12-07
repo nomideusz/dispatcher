@@ -327,8 +327,9 @@ export interface Recovery {
   /** The recorded fix and upgrade days, when they fall in the dip. */
   fixedOn?: string;
   upgradedOn?: string;
-  /** The deploy count rose after the push (read a day past the return, as
-   * Railway reports it in a daily batch). An untaken push gets no credit. */
+  /** The deploy count rose after the push and close to the return (from 6 h
+   * before it to a day after, as Railway reports deploys in a daily batch).
+   * An untaken push gets no credit. */
   fixTaken: boolean;
   upgradeTaken: boolean;
   healthNow: number | null;

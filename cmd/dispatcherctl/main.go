@@ -390,11 +390,13 @@ func parseAutoRun(args []string, stderr io.Writer) (command, error) {
 		return command{}, fmt.Errorf("auto-run requires a run id (STAMP-JOB) and a status, after any flags")
 	}
 	id := fs.Arg(0)
-	dash := strings.LastIndex(id, "-")
-	if dash < 0 || dash == len(id)-1 {
-		return command{}, fmt.Errorf("run id must end in -JOB, as 2026-12-07-0106-build")
+	// The stamp (2026-12-07-0106) has four dashes; the job is the rest, dashes
+	// and all for a one-off such as once-zammad-0026.
+	parts := strings.SplitN(id, "-", 5)
+	if len(parts) < 5 || parts[4] == "" {
+		return command{}, fmt.Errorf("run id must be STAMP-JOB, as 2026-12-07-0106-build")
 	}
-	body := map[string]any{"id": id, "job": id[dash+1:], "status": fs.Arg(1), "summary": *summary}
+	body := map[string]any{"id": id, "job": parts[4], "status": fs.Arg(1), "summary": *summary}
 	if *started == "" {
 		return command{}, fmt.Errorf("auto-run requires --started")
 	}

@@ -355,4 +355,18 @@ func TestParseAutoRun(t *testing.T) {
 	if _, err := parseCommand([]string{"auto-run", "2026-12-07-0106-build", "ok"}, &bytes.Buffer{}); err == nil {
 		t.Fatal("accepted a run without --started")
 	}
+	cmd, err = parseCommand([]string{"auto-run", "--started", "2026-12-08T13:20:00+01:00", "2026-12-08-1320-once-zammad-0026", "running"}, &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body = nil
+	if err := json.Unmarshal([]byte(cmd.body), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body["job"] != "once-zammad-0026" {
+		t.Fatalf("one-off job parsed as %v", body["job"])
+	}
+	if _, err := parseCommand([]string{"auto-run", "--started", "2026-12-08T13:20:00+01:00", "2026-12-08-1320", "ok"}, &bytes.Buffer{}); err == nil {
+		t.Fatal("accepted an id without a job")
+	}
 }

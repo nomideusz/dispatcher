@@ -12,7 +12,7 @@ import (
 )
 
 // AutoRun is one run of the unattended jobs (auto/run.sh on pop-os): scout,
-// monitor, build, publish, upgrades. run.sh posts it through dispatcherctl
+// monitor, build, publish, upgrades, recheck, or a one-off (once-NAME). run.sh posts it through dispatcherctl
 // when the job starts and again when it ends, so the Automation page shows
 // what ran, what it reported and why it stopped, without a terminal.
 type AutoRun struct {
@@ -39,7 +39,7 @@ var autoRunStatuses = map[string]bool{
 	"limit": true, "deferred": true, "skipped": true, "idle": true,
 }
 
-var autoRunID = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}-[a-z]+$`)
+var autoRunID = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}-[a-z][a-z0-9-]*$`)
 
 // Runs older than this are dropped when a new one arrives.
 const autoRunKeep = 90 * 24 * time.Hour

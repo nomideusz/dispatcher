@@ -12,6 +12,8 @@
 #   publish   publish drafts the owner approved              (jobs/publish.md)
 #   upgrades  read the upgrade queue, report only            (jobs/upgrades.md)
 #   recheck   old skips whose reason may have changed        (jobs/recheck.md)
+#   once-NAME a one-off job with the brief jobs/once/NAME.md (helpers in jobs/once/NAME/);
+#             hp starts it from a one-off timer, and the brief moves to jobs/once/done/ once it ends well
 #   JOB-retry the run JOB owes after a usage limit; nothing happens if none is owed
 # A job stopped by the Claude usage limit exits 76 and prints "retry-at @EPOCH"; hp then sets
 # a one-off timer for JOB-retry, which wakes this machine and resumes the same session.
@@ -133,9 +135,15 @@ case "$JOB" in
   publish) LIMIT=3h; WAIT=0; NEEDS_GH=1 ;;
   upgrades) LIMIT=90m; WAIT=7200; NEEDS_GH=0 ;;
   recheck) LIMIT=90m; WAIT=7200; NEEDS_GH=0 ;;
+  once-*)
+    case "${JOB#once-}" in *[!a-z0-9-]* | "") echo "bad one-off name: '$JOB'"; exit 2 ;; esac
+    BRIEF="$AUTO/jobs/once/${JOB#once-}.md"
+    [ -f "$BRIEF" ] || { echo "no brief for $JOB: $BRIEF (already done?)"; exit 0; }
+    LIMIT=3h; WAIT=7200; NEEDS_GH=1 ;;
   *) echo "unknown job: '$JOB' (ping idle doctor status scout monitor build publish upgrades recheck)"; exit 2 ;;
 esac
 
+: "${BRIEF:=$AUTO/jobs/$JOB.md}"
 stamp=$(date +%F-%H%M)
 report="$AUTO/reports/$stamp-$JOB.md"
 log="$STATE/logs/$stamp-$JOB.log"
@@ -234,7 +242,7 @@ $when The report must cover the whole job, including what you did before the sto
   say "resuming $JOB session $sid on $MODEL (limit $LIMIT)"
 else
   sid=$(cat /proc/sys/kernel/random/uuid)
-  prompt="$(cat "$AUTO/jobs/$JOB.md")$extra
+  prompt="$(cat "$BRIEF")$extra
 
 $when"
   args=(--session-id "$sid" --name "auto-$JOB-$stamp")
@@ -259,6 +267,7 @@ if [ -n "$reset" ]; then
   echo "$reset $(limit_scope "$report" "$log")" > "$until_file"; echo "$sid" > "$owe"
   put_off "$reset" limit
 fi
+case "$JOB" in once-*) [ $rc -eq 0 ] && mkdir -p "$AUTO/jobs/once/done" && mv "$BRIEF" "$AUTO/jobs/once/done/$stamp-${JOB#once-}.md" ;; esac
 [ "$JOB" = scout ] && [ $rc -eq 0 ] && say "$(python3 -I "$AUTO/scout.py" --commit "$finds" 2>&1)"
 say "$JOB ended with $rc; report $report"
 case $rc in 0) record ok 0 ;; 124) record timeout 124 ;; *) record failed "$rc" ;; esac

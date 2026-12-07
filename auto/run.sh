@@ -33,13 +33,20 @@ command -v fnm >/dev/null 2>&1 && eval "$(fnm env --shell bash 2>/dev/null)"
 if [ -r "$HOME/.config/dispatcher-auto.env" ]; then
   while IFS='=' read -r k v || [ -n "$k" ]; do
     v=${v%$'\r'}; v=${v#[\"\']}; v=${v%[\"\']}
-    case "$k" in CLAUDE_CODE_OAUTH_TOKEN | GH_TOKEN) [ -n "$v" ] && export "$k=$v" ;; esac
+    case "$k" in CLAUDE_CODE_OAUTH_TOKEN | GH_TOKEN | DISPATCHER_AUTO_MODEL | LIMIT_PROBE_EVERY) [ -n "$v" ] && export "$k=$v" ;; esac
   done < "$HOME/.config/dispatcher-auto.env"
   unset k v
 fi
 # A session started over SSH has no desktop bus address; gh keeps its token in the keyring.
 : "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"; export XDG_RUNTIME_DIR
 [ -S "$XDG_RUNTIME_DIR/bus" ] && export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
+
+# Jobs run on Opus: it has more usage than Fable and rarely meets its limit. A limit that names
+# one model ("You've hit your Fable limit") holds up only jobs on that model.
+MODEL="${DISPATCHER_AUTO_MODEL:-opus}"
+# While a limit is on, look again this often (seconds): it may be reset by hand before the
+# time Claude names, and then the owed runs go ahead at the next look.
+PROBE_EVERY="${LIMIT_PROBE_EVERY:-10800}"
 
 others() { pgrep -u "$(id -u)" -f '(^|/)claude( |$)' | wc -l; }
 desk_session() { # someone using the machine: a desktop login (not the greeter) or an SSH terminal
@@ -76,6 +83,27 @@ limit_reset() {
   fi
   [ "$t" -gt $((now + 8 * 86400)) ] && t=$((now + 3600))
   echo $((t + 180))
+}
+# Which model the limit in these files belongs to (fable, opus, …), or "all" for the account's
+# 5-hour and weekly limits.
+limit_scope() {
+  local m
+  m=$(grep -h -o -i -m1 -E "hit your (fable|opus|sonnet|haiku) limit" "$@" 2>/dev/null | head -1 | awk '{print tolower($3)}')
+  echo "${m:-all}"
+}
+# Does a limit of this scope stop jobs on $MODEL?
+limit_applies() { [ "$1" = all ] || [[ "${MODEL,,}" == *"$1"* ]]; }
+# A one-line request on $MODEL: is the limit still on? Prints "EPOCH SCOPE" and fails if so.
+# Anything else (it answered, or failed some other way) counts as off; the job then finds out.
+limit_probe() {
+  local f rc
+  f=$(mktemp)
+  (cd "$STATE" && timeout 120 claude -p "Reply with the single word ok." --model "$MODEL" --tools "" \
+     --strict-mcp-config --no-session-persistence --output-format text) > "$f" 2>&1; rc=$?
+  if [ $rc -ne 0 ] && grep -q -i -E "hit your .*limit|usage limit|limit will reset" "$f"; then
+    echo "$(limit_reset "$f") $(limit_scope "$f")"; rm -f "$f"; return 1
+  fi
+  rm -f "$f"; return 0
 }
 
 case "$JOB" in
@@ -137,10 +165,14 @@ if [ -f "$owe" ]; then read -r resume_sid < "$owe" || true
 elif [ "$RETRY" = 1 ]; then echo "$(date '+%F %T') $JOB: no run is owed, nothing to retry"; exit 0
 fi
 put_off() { # EPOCH_OF_RESET STATUS: limit (this run was stopped) or deferred (never started)
-  say "$JOB put off: the Claude usage limit resets $(date -d "@$1" '+%F %H:%M')"
-  if [ "$2" = deferred ]; then record deferred 76 "$1" "Put off until $(date -d "@$1" '+%a %H:%M'): the Claude usage limit is still on."
-  else record limit 76 "$1"; fi
-  echo "retry-at @$1"; exit 76
+  local at=$1 now
+  now=$(date +%s)
+  # Come back at the reset, or sooner to see whether it was reset early.
+  [ "$at" -gt $((now + PROBE_EVERY)) ] && at=$((now + PROBE_EVERY))
+  say "$JOB put off: the Claude usage limit resets $(date -d "@$1" '+%F %H:%M'); next look $(date -d "@$at" '+%F %H:%M')"
+  if [ "$2" = deferred ]; then record deferred 76 "$at" "Put off: the Claude usage limit on $MODEL resets $(date -d "@$1" '+%a %H:%M'); looking again $(date -d "@$at" '+%a %H:%M') in case it was reset early."
+  else record limit 76 "$at"; fi
+  echo "retry-at @$at"; exit 76
 }
 
 # Cheap checks first, so a run with nothing to do costs no model time.
@@ -155,9 +187,20 @@ if [ "$NEEDS_GH" = 1 ] && ! gh_ok; then
   msg="$JOB skipped: the GitHub login is locked. It lives in the desktop keyring, which opens when you log in at the desk."
   say "$msg"; printf '# %s %s\n\n%s\n' "$JOB" "$stamp" "$msg" > "$report"; record skipped 3 "" "$msg"; exit 3
 fi
-# Another job already hit the limit: don't spend a start on it, come back after the reset.
-limit_until=$(cat "$until_file" 2>/dev/null); limit_until=${limit_until:-0}
-if [ "$limit_until" -gt "$(date +%s)" ]; then [ -f "$owe" ] || : > "$owe"; put_off "$limit_until" deferred; fi
+# Another job already hit a limit that holds up this model: ask Claude once (a one-line
+# request) whether it is still on, since it may have been reset early. Still on: don't spend
+# a start, come back later. The file holds "EPOCH SCOPE"; a bare epoch is the account's limit.
+read -r limit_until limit_for < "$until_file" 2>/dev/null; limit_until=${limit_until:-0}; limit_for=${limit_for:-all}
+if [ "$limit_until" -gt "$(date +%s)" ] && limit_applies "$limit_for"; then
+  if probe=$(limit_probe); then
+    say "the $limit_for usage limit (due to reset $(date -d "@$limit_until" '+%F %H:%M')) is off already; going ahead"
+    rm -f "$until_file"
+  else
+    read -r p_at p_for <<< "$probe"
+    echo "$probe" > "$until_file"
+    [ -f "$owe" ] || : > "$owe"; put_off "$p_at" deferred
+  fi
+fi
 
 exec 9>"$STATE/lock"
 if ! flock -w "$WAIT" 9; then
@@ -188,20 +231,20 @@ if [ -n "$resume_sid" ]; then
 
 $when The report must cover the whole job, including what you did before the stop."
   args=(--resume "$sid")
-  say "resuming $JOB session $sid (limit $LIMIT)"
+  say "resuming $JOB session $sid on $MODEL (limit $LIMIT)"
 else
   sid=$(cat /proc/sys/kernel/random/uuid)
   prompt="$(cat "$AUTO/jobs/$JOB.md")$extra
 
 $when"
   args=(--session-id "$sid" --name "auto-$JOB-$stamp")
-  say "starting $JOB (limit $LIMIT)"
+  say "starting $JOB on $MODEL (limit $LIMIT)"
 fi
 rm -f "$owe"
 record running
 cd "$REPO" || exit 1
 timeout --signal=TERM --kill-after=120 "$LIMIT" \
-  claude -p "$prompt" "${args[@]}" --permission-mode bypassPermissions --output-format text \
+  claude -p "$prompt" "${args[@]}" --model "$MODEL" --permission-mode bypassPermissions --output-format text \
   > "$report.tmp" 2>> "$log"
 rc=$?
 reset=""
@@ -213,7 +256,7 @@ reset=""
   cat "$report.tmp"; } > "$report"
 rm -f "$report.tmp"
 if [ -n "$reset" ]; then
-  echo "$reset" > "$until_file"; echo "$sid" > "$owe"
+  echo "$reset $(limit_scope "$report" "$log")" > "$until_file"; echo "$sid" > "$owe"
   put_off "$reset" limit
 fi
 [ "$JOB" = scout ] && [ $rc -eq 0 ] && say "$(python3 -I "$AUTO/scout.py" --commit "$finds" 2>&1)"

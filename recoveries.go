@@ -23,6 +23,10 @@ const recoveryDepth = 92.0
 // A return to 100 counts when it held this long, or holds still.
 const recoveryHold = 6 * time.Hour
 
+// And when the dip lasted this long: a few hours under 100 and back is one
+// instance flapping, not failures something had to clear.
+const recoveryDip = 6 * time.Hour
+
 // healthPoint is one hourly reading.
 type healthPoint struct {
 	TemplateID string
@@ -75,38 +79,39 @@ func findRecoveries(points []healthPoint) []Recovery {
 func templateRecoveries(ps []healthPoint) []Recovery {
 	var out []Recovery
 	var dip *Recovery     // the stretch under 100 in progress
-	var holding *Recovery // the last return, while it is still at 100
+	var pending *Recovery // a return to 100 not yet judged: it must hold first
+	counts := func(r *Recovery) bool {
+		return r.Low <= recoveryDepth && r.RecoveredAt.Sub(r.FellAt) >= recoveryDip
+	}
 	for i, p := range ps {
-		at100 := p.Health >= 99.95
-		if !at100 {
-			if holding != nil {
-				t := p.SampledAt
-				holding.HeldUntil = &t
-				if t.Sub(holding.RecoveredAt) < recoveryHold {
-					// A blip of 100 in a flapping score: the dip goes on.
-					blip := out[len(out)-1]
-					out = out[:len(out)-1]
-					blip.RecoveredAt, blip.HeldUntil, blip.NewProjects = time.Time{}, nil, 0
-					dip = &blip
-				}
-				holding = nil
-			}
-			if dip == nil {
-				dip = &Recovery{TemplateID: p.TemplateID, FellAt: p.SampledAt, FellBeforeRecords: i == 0, Low: p.Health, LowAt: p.SampledAt, lowProjects: p.Projects}
-			} else if p.Health < dip.Low {
-				dip.Low, dip.LowAt, dip.lowProjects = p.Health, p.SampledAt, p.Projects
+		if p.Health >= 99.95 {
+			if dip != nil {
+				dip.RecoveredAt = p.SampledAt
+				dip.NewProjects = max(0, p.Projects-dip.lowProjects)
+				pending, dip = dip, nil
 			}
 			continue
 		}
-		if dip != nil {
-			if dip.Low <= recoveryDepth {
-				dip.RecoveredAt = p.SampledAt
-				dip.NewProjects = max(0, p.Projects-dip.lowProjects)
-				out = append(out, *dip)
-				holding = &out[len(out)-1]
+		if pending != nil {
+			if p.SampledAt.Sub(pending.RecoveredAt) < recoveryHold {
+				// A blip of 100 in a flapping score: the dip goes on.
+				pending.RecoveredAt, pending.NewProjects = time.Time{}, 0
+				dip = pending
+			} else if counts(pending) {
+				t := p.SampledAt
+				pending.HeldUntil = &t
+				out = append(out, *pending)
 			}
-			dip = nil
+			pending = nil
 		}
+		if dip == nil {
+			dip = &Recovery{TemplateID: p.TemplateID, FellAt: p.SampledAt, FellBeforeRecords: i == 0, Low: p.Health, LowAt: p.SampledAt, lowProjects: p.Projects}
+		} else if p.Health < dip.Low {
+			dip.Low, dip.LowAt, dip.lowProjects = p.Health, p.SampledAt, p.Projects
+		}
+	}
+	if pending != nil && counts(pending) {
+		out = append(out, *pending) // back at 100 and still there
 	}
 	return out
 }
@@ -118,7 +123,7 @@ func handleRecoveries(db *gorm.DB) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"recoveries": recs, "depth": recoveryDepth, "holdHours": recoveryHold.Hours()})
+		writeJSON(w, http.StatusOK, map[string]any{"recoveries": recs, "depth": recoveryDepth, "holdHours": recoveryHold.Hours(), "dipHours": recoveryDip.Hours()})
 	}
 }
 

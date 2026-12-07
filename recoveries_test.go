@@ -18,8 +18,8 @@ func TestFindRecoveries(t *testing.T) {
 	add("a", 30, 92, 30)
 	add("a", 40, 100, 42)
 	add("a", 60, 100, 45)
-	// b: shallow dip (96) back to 100: noise. Then a deep dip whose 100 lasts
-	// one hour: a blip. Then a deep dip back to 100 that held 10 h, then fell.
+	// b: 96, an hour at 100, a deep dip, another hour at 100 (blips), then a
+	// deeper dip back to 100 that held 10 h, then fell.
 	add("b", 0, 96, 5)
 	add("b", 1, 100, 5)
 	add("b", 2, 88, 5)
@@ -28,6 +28,11 @@ func TestFindRecoveries(t *testing.T) {
 	add("b", 5, 76, 5)
 	add("b", 20, 100, 5)
 	add("b", 30, 96, 6)
+	// d: deep but only 3 hours under 100: a flap, not a recovery.
+	add("d", 0, 100, 1)
+	add("d", 1, 60, 1)
+	add("d", 4, 100, 1)
+	add("d", 30, 100, 1)
 	// c: under 100 from the first reading, never back.
 	add("c", 0, 50, 1)
 	add("c", 9, 60, 1)
@@ -41,9 +46,9 @@ func TestFindRecoveries(t *testing.T) {
 		!a.RecoveredAt.Equal(t0.Add(40*time.Hour)) || a.HeldUntil != nil || a.NewProjects != 30 || a.FellBeforeRecords {
 		t.Errorf("a: %+v", a)
 	}
-	// The blip's dip and the next one merge: the low is 76, counted from the
-	// dip that started at hour 2.
-	if b.TemplateID != "b" || b.Low != 76 || !b.FellAt.Equal(t0.Add(2*time.Hour)) || !b.RecoveredAt.Equal(t0.Add(20*time.Hour)) ||
+	// Each 100 between hour 0 and hour 20 lasted an hour, so it is one dip
+	// from the first reading: the low is 76.
+	if b.TemplateID != "b" || b.Low != 76 || !b.FellAt.Equal(t0) || !b.FellBeforeRecords || !b.RecoveredAt.Equal(t0.Add(20*time.Hour)) ||
 		b.HeldUntil == nil || !b.HeldUntil.Equal(t0.Add(30*time.Hour)) || b.NewProjects != 0 {
 		t.Errorf("b: %+v", b)
 	}

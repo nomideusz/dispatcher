@@ -138,7 +138,7 @@ export default function Health() {
           <Section
             id="recoveries"
             title="Back to 100"
-            text="Templates that fell to 92% or lower and came back to exactly 100 for at least 6 hours, across every snapshot we have. What cleared the failures on one is the pattern to try on the ones still down."
+            text="Templates that spent 6 hours or more under 100, fell to 92% or lower, and came back to exactly 100 for at least 6 hours, across every snapshot we have. What cleared the failures on one is the pattern to try on the ones still down."
           >
             <HealthRecoveries />
           </Section>

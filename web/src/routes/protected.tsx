@@ -123,6 +123,7 @@ const PAGES = [
   ["/candidates", "Candidates"],
   ["/search", "Search"],
   ["/race", "Race"],
+  ["/research", "Research"],
   ["/automation", "Automation"],
 ] as const;
 
@@ -141,7 +142,7 @@ function Header({ user }: { user: User }) {
   // an eighth of the screen on every scroll.
   return (
     <header className="bar relative z-20 lg:sticky lg:top-0">
-      <div className="shell flex flex-wrap items-center gap-x-4 sm:gap-x-10">
+      <div className="shell flex flex-wrap items-center gap-x-4 sm:gap-x-10 xl:gap-x-8">
         <Link
           to={{ pathname: "/", search: days ? `?days=${days}` : "" }}
           aria-label="Dispatcher, money"
@@ -151,7 +152,7 @@ function Header({ user }: { user: User }) {
         </Link>
         <nav
           aria-label="Pages"
-          className="flex h-14 gap-5 overflow-x-auto text-sm whitespace-nowrap max-lg:order-last max-lg:h-11 max-lg:w-full sm:gap-7"
+          className="flex h-14 gap-5 overflow-x-auto text-sm whitespace-nowrap max-lg:order-last max-lg:h-11 max-lg:w-full sm:gap-7 xl:gap-6"
         >
           {PAGES.map(([to, label]) => (
             <NavLink

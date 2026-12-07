@@ -158,6 +158,9 @@ func parseCommand(args []string, stderr io.Writer) (command, error) {
 		"links":             {method: http.MethodGet, path: "/api/links", requiresAuth: true},
 		"refresh-links":     {method: http.MethodPost, path: "/api/links/refresh", requiresAuth: true},
 		"proposals":         {method: http.MethodGet, path: "/api/proposals", requiresAuth: true},
+		"research":          {method: http.MethodGet, path: "/api/research", requiresAuth: true},
+		"creators":          {method: http.MethodGet, path: "/api/research/creators", requiresAuth: true},
+		"correlations":      {method: http.MethodGet, path: "/api/research/correlations", requiresAuth: true},
 	}
 	if cmd, ok := simple[args[0]]; ok {
 		if len(args) != 1 {
@@ -252,6 +255,30 @@ func parseCommand(args []string, stderr io.Writer) (command, error) {
 		return command{method: http.MethodPost, path: "/api/proposals", requiresAuth: true, body: string(body)}, nil
 	case "auto-run":
 		return parseAutoRun(args[1:], stderr)
+	case "note":
+		return parseNote(args[1:], stderr)
+	case "creator":
+		if len(args) != 2 {
+			return command{}, fmt.Errorf("creator requires a workspace id (as creators lists it)")
+		}
+		return command{method: http.MethodGet, path: "/api/research/creators/" + url.PathEscape(args[1]), requiresAuth: true}, nil
+	case "watch", "unwatch":
+		if (args[0] == "watch" && len(args) != 2 && len(args) != 3) || (args[0] == "unwatch" && len(args) != 2) {
+			if args[0] == "unwatch" {
+				return command{}, fmt.Errorf("unwatch requires a workspace id")
+			}
+			return command{}, fmt.Errorf("watch requires a workspace id and an optional note on why")
+		}
+		path := "/api/research/creators/" + url.PathEscape(args[1]) + "/watch"
+		if args[0] == "unwatch" {
+			return command{method: http.MethodDelete, path: path, requiresAuth: true}, nil
+		}
+		note := ""
+		if len(args) == 3 {
+			note = args[2]
+		}
+		body, _ := json.Marshal(map[string]string{"note": note})
+		return command{method: http.MethodPut, path: path, requiresAuth: true, body: string(body)}, nil
 	case "get":
 		if len(args) != 2 {
 			return command{}, fmt.Errorf("get requires exactly one API path")
@@ -325,6 +352,10 @@ Query commands:
   withdraw-settings        Show auto-withdraw settings
   withdraw-accounts        List payout destinations and balance
   proposals                List apps the owner proposed, new ones first
+  research                 List the research reports and notebook notes
+  creators                 List marketplace creators (top 150, watched, ours)
+  creator WORKSPACE_ID     One creator's listings, months and changes
+  correlations             Compute the Research page's correlation studies
   get PATH                 GET any authenticated API path
 
 Other commands:
@@ -366,6 +397,13 @@ Other commands:
                            skipped or idle. Flags: --started, --ended, --retry-at
                            (RFC 3339), --rc N, --summary TEXT, --report FILE,
                            --log FILE
+  note [flags] KIND TITLE  Add a research note: finding, experiment,
+                           observation or idea. Flags: --topic TEXT,
+                           --status open|running|settled|dropped,
+                           --body FILE (markdown), --id N edits note N instead
+  watch WORKSPACE_ID [NOTE]
+                           Watch a creator on the Research page, with why
+  unwatch WORKSPACE_ID     Stop watching a creator
   version                  Print the CLI version
   help                     Show this help
 `)
@@ -425,4 +463,38 @@ func parseAutoRun(args []string, stderr io.Writer) (command, error) {
 	}
 	data, _ := json.Marshal(body)
 	return command{method: http.MethodPut, path: "/api/auto/runs", requiresAuth: true, body: string(data)}, nil
+}
+
+// parseNote builds the POST (or, with --id, the PUT) for a research note.
+// The body is read here, so a file that can't be read fails the command.
+func parseNote(args []string, stderr io.Writer) (command, error) {
+	fs := flag.NewFlagSet("note", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	topic := fs.String("topic", "", "topic, as Search, Health or Creators")
+	status := fs.String("status", "", "open, running, settled or dropped")
+	bodyPath := fs.String("body", "", "markdown file with the note's text")
+	id := fs.Int("id", 0, "edit this note instead of adding one")
+	if err := fs.Parse(args); err != nil {
+		return command{}, err
+	}
+	if fs.NArg() != 2 {
+		return command{}, fmt.Errorf("note requires a kind (finding, experiment, observation or idea) and a title, after any flags")
+	}
+	body := map[string]string{"kind": fs.Arg(0), "title": fs.Arg(1), "topic": *topic, "status": *status}
+	if *bodyPath != "" {
+		data, err := os.ReadFile(*bodyPath)
+		if err != nil {
+			return command{}, err
+		}
+		body["body"] = string(data)
+	}
+	data, _ := json.Marshal(body)
+	if *id > 0 {
+		// An edit replaces the whole note, so it needs the text.
+		if *bodyPath == "" {
+			return command{}, fmt.Errorf("editing a note with --id needs --body with its full text")
+		}
+		return command{method: http.MethodPut, path: "/api/research/notes/" + strconv.Itoa(*id), requiresAuth: true, body: string(data)}, nil
+	}
+	return command{method: http.MethodPost, path: "/api/research/notes", requiresAuth: true, body: string(data)}, nil
 }

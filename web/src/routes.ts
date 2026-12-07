@@ -10,6 +10,7 @@ export default [
     route("candidates", "routes/candidates.tsx"),
     route("search", "routes/search.tsx"),
     route("race", "routes/race.tsx"),
+    route("research", "routes/research.tsx"),
     route("decide", "routes/decide.tsx"),
     route("payouts", "routes/payouts.tsx"),
     route("automation", "routes/automation.tsx"),

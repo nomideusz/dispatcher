@@ -22,16 +22,22 @@ const marketFetchSpec = "20 6 * * *"
 // MarketTemplate is one marketplace template as of the last daily read of
 // Railway's public catalog. Each run replaces the table.
 type MarketTemplate struct {
-	ID             string `gorm:"primaryKey"`
-	FetchedAt      time.Time
-	Name           string
-	Code           string
-	Category       string
-	Creator        string
+	ID        string `gorm:"primaryKey"`
+	FetchedAt time.Time
+	Name      string
+	Code      string
+	Category  string
+	Creator   string
+	// WorkspaceID tells creators apart: many share a name ("My Projects").
+	WorkspaceID    string
+	Description    string
 	ActiveProjects int64
 	RecentProjects int64
-	Health         *float64
-	CreatedAt      time.Time
+	// Projects is every project ever deployed from the template.
+	Projects  int64
+	Health    *float64
+	Verified  bool
+	CreatedAt time.Time
 	// OurRepo is a repo of ours that one of the template's services builds
 	// from, when there is one.
 	OurRepo string
@@ -77,7 +83,7 @@ var seedSkips = []string{
 const marketQuery = `query($after: String) {
 	templates(first: 500, after: $after) {
 		pageInfo { hasNextPage endCursor }
-		edges { node { id name code category activeProjects recentProjects health createdAt creator { name } serializedConfig } }
+		edges { node { id name code category description workspaceId isVerified projects activeProjects recentProjects health createdAt creator { name } serializedConfig } }
 	}
 }`
 
@@ -98,6 +104,10 @@ func fetchMarket(ctx context.Context) ([]MarketTemplate, error) {
 						Name           string    `json:"name"`
 						Code           string    `json:"code"`
 						Category       *string   `json:"category"`
+						Description    *string   `json:"description"`
+						WorkspaceID    *string   `json:"workspaceId"`
+						Verified       bool      `json:"isVerified"`
+						Projects       int64     `json:"projects"`
 						ActiveProjects int64     `json:"activeProjects"`
 						RecentProjects int64     `json:"recentProjects"`
 						Health         *float64  `json:"health"`
@@ -116,9 +126,16 @@ func fetchMarket(ctx context.Context) ([]MarketTemplate, error) {
 		}
 		for _, e := range data.Templates.Edges {
 			n := e.Node
-			t := MarketTemplate{ID: n.ID, FetchedAt: fetchedAt, Name: n.Name, Code: n.Code, ActiveProjects: n.ActiveProjects, RecentProjects: n.RecentProjects, Health: n.Health, CreatedAt: n.CreatedAt, OurRepo: ourRepo(n.Config)}
+			t := MarketTemplate{ID: n.ID, FetchedAt: fetchedAt, Name: n.Name, Code: n.Code, ActiveProjects: n.ActiveProjects, RecentProjects: n.RecentProjects,
+				Projects: n.Projects, Health: n.Health, Verified: n.Verified, CreatedAt: n.CreatedAt, OurRepo: ourRepo(n.Config)}
 			if n.Category != nil {
 				t.Category = *n.Category
+			}
+			if n.Description != nil {
+				t.Description = *n.Description
+			}
+			if n.WorkspaceID != nil {
+				t.WorkspaceID = *n.WorkspaceID
 			}
 			if n.Creator != nil {
 				t.Creator = n.Creator.Name
@@ -181,7 +198,13 @@ func runMarketFetch(db *gorm.DB) {
 		}
 		// Silent: each 500-row batch takes ~600 ms and GORM logs the whole
 		// statement as a slow query.
-		return tx.Session(&gorm.Session{SkipDefaultTransaction: true, Logger: logger.Discard}).CreateInBatches(&rows, 500).Error
+		quiet := tx.Session(&gorm.Session{SkipDefaultTransaction: true, Logger: logger.Discard})
+		if err := quiet.CreateInBatches(&rows, 500).Error; err != nil {
+			return err
+		}
+		// The table above only ever holds the last read; the day's copy
+		// stays, so Research can see what other creators change over time.
+		return saveMarketDay(quiet, rows)
 	})
 	if err != nil {
 		log.Printf("market fetch: save: %v", err)

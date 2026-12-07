@@ -255,6 +255,9 @@ type candidateGroup struct {
 	Rivals int    `json:"rivals"`
 	Status string `json:"status"`
 	Note   string `json:"note"`
+	// MarkedAt is when the status or note last changed; the weekly recheck job
+	// reconsiders skips that have sat for a month.
+	MarkedAt *time.Time `json:"markedAt,omitempty"`
 }
 
 // groupMarket folds the catalog into one row per app.
@@ -496,6 +499,10 @@ func handleCandidates(db *gorm.DB) http.HandlerFunc {
 				continue
 			}
 			g.Status, g.Note = m.Status, m.Note
+			if ok {
+				at := m.UpdatedAt
+				g.MarkedAt = &at
+			}
 			// Built: off the shortlist, like the rest of ours.
 			if g.Status == "shortlist" && len(g.Ours) > 0 {
 				g.Status = ""

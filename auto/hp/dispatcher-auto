@@ -4,7 +4,7 @@
 # uses can only run auto/run.sh on pop-os. If hp had to wake the machine, it is powered off
 # again with the existing pc_power key once the jobs are through, unless someone logged in.
 set -u
-JOB="${1:?usage: dispatcher-auto scout|monitor|build|publish|upgrades|doctor|status (JOB-retry: the run owed after a usage limit)}"
+JOB="${1:?usage: dispatcher-auto scout|monitor|build|publish|upgrades|recheck|doctor|status (JOB-retry: the run owed after a usage limit)}"
 # POP (address of pop-os), MAC (of its wake-on-LAN port) and BROADCAST (of the network the
 # magic packet goes out on) are this network's own and live in ~/.config/dispatcher-auto.conf.
 POP="" MAC="" BROADCAST=""
@@ -25,7 +25,7 @@ up() { [ "$(pop ping 2>/dev/null)" = ok ]; }
 next_job_soon() { # a job that would wake the machine again within 45 minutes
   local now t s
   now=$(date +%s)
-  for t in dispatcher-auto-{scout,monitor,build,upgrades}.timer \
+  for t in dispatcher-auto-{scout,monitor,build,upgrades,recheck}.timer \
            $(systemctl --user list-units --all --plain --no-legend 'dispatcher-auto@*-retry.timer' 2>/dev/null | awk '{print $1}'); do
     s=$(systemctl --user show "$t" -p NextElapseUSecRealtime --value 2>/dev/null)
     [ -n "$s" ] && s=$(date -d "$s" +%s 2>/dev/null) || continue

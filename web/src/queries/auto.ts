@@ -1,7 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { api } from "~/lib/api";
 
-export type AutoJob = "scout" | "monitor" | "build" | "publish" | "upgrades";
+export type AutoJob = "scout" | "monitor" | "build" | "publish" | "upgrades" | "recheck";
 
 /** One run of the unattended jobs (auto/run.sh on pop-os), posted by the job
  * itself through dispatcherctl when it starts and when it ends. */

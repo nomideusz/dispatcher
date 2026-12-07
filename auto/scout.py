@@ -10,6 +10,10 @@ it today. A catalog (selfh.st's directory, the app stores of Coolify, Dokploy, U
 Runtipi, awesome-selfhosted) gives only what was added since the last read; the first read
 of a catalog records it and gives nothing, so a new catalog never floods the inbox.
 
+Catalogs also hand over a slice of their backlog: up to BACKLOG apps that two or more app
+stores carry and that were never handed over, the most-listed first, so the stores' older
+entries are read too and not only what they add.
+
 Dropped here, before any model reads them: repos already in Dispatcher's proposals, apps
 whose name matches a template we publish, and anything given out before (120 days).
 Extra pages go in auto/scout-sources.txt, one URL per line: every GitHub repo linked from
@@ -24,6 +28,10 @@ UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) feed-reader", "Accept": "*/
 TODAY = datetime.date.today()
 CAP = 120          # finds handed over per run; the rest wait for the next one
 KEEP_DAYS = 120    # a find given out is not given again for this long
+BACKLOG = 15       # older app-store entries handed over per run, most-listed first
+# One-click app stores and the selfh.st directory: an app two or more of them carry is
+# one people already deploy, so their backlog is worth reading, not only what's new.
+STORES = ("coolify", "dokploy", "umbrel", "runtipi", "selfhst-directory")
 REPO = re.compile(r"github\.com/([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9._-]+)")
 NOT_OWNERS = {"sponsors", "orgs", "features", "topics", "collections", "trending", "marketplace", "about",
               "login", "join", "pricing", "apps", "settings", "site", "security", "contact", "readme",
@@ -70,7 +78,8 @@ def find(source, signal, repo=None, name=None, url=None, desc="", stars=None):
 
 def github_trending():
     out = []
-    pages = [("", "daily"), ("", "weekly")] + [(lang, "weekly") for lang in ("go", "typescript", "python", "rust", "php")]
+    pages = [("", "daily"), ("", "weekly")] + [(lang, "weekly") for lang in ("go", "typescript", "python", "rust", "php",
+                                                                               "javascript", "java", "ruby", "elixir")]
     for lang, since in pages:
         page = get(f"https://github.com/trending/{lang}?since={since}")
         for art in page.split('<article class="Box-row">')[1:]:
@@ -81,7 +90,7 @@ def github_trending():
             gained = re.search(r"([\d,]+) stars (?:today|this week)", art)
             total = re.search(r'/stargazers"[^>]*>\s*(?:<svg.*?</svg>)?\s*([\d,]+)', art, re.S)
             period = "today" if since == "daily" else "this week"
-            out.append(find("GitHub trending" + (f" ({lang})" if lang else ""),
+            out.append(find("GitHub trending" + (f" ({urllib.parse.unquote(lang)})" if lang else ""),
                             f"+{gained.group(1)} stars {period}" if gained else since, repo=m.group(1),
                             desc=desc.group(1) if desc else "", stars=int(total.group(1).replace(",", "")) if total else None))
     return out
@@ -235,8 +244,41 @@ def known():
     return repos, names
 
 
+def backlog(entries_by_store):
+    """Apps two or more stores carry, one find each, the most-listed first."""
+    groups = {}
+    for store in STORES:
+        for k, f in (entries_by_store.get(store) or {}).items():
+            groups.setdefault(norm(f["name"] or k), []).append((store, f))
+    out = []
+    for n, fs in groups.items():
+        stores = sorted({s for s, _ in fs})
+        if not n or len(stores) < 2:
+            continue
+        # A GitHub repo makes the find readable and its key stable; take the entry that has one.
+        best = next((f for _, f in fs if "/" in f["key"] and ":" not in f["key"]), fs[0][1])
+        desc = best["desc"] or next((f["desc"] for _, f in fs if f["desc"]), "")
+        stars = max([f["stars"] or 0 for _, f in fs]) or None
+        out.append(dict(best, desc=desc, stars=stars, backlog=True,
+                        sources=[f"App stores backlog: in {len(stores)} ({', '.join(stores)})"]))
+    out.sort(key=lambda f: (-int(f["sources"][0].split("in ")[1].split(" ")[0]), -(f["stars"] or 0)))
+    return out
+
+
+def decided():
+    """Apps the Candidates page already settles (marked, ours, or like one of ours), by
+    squashed name. A backlog entry brings no news about those; the weekly recheck job
+    reconsiders old skips."""
+    try:
+        gs = json.loads(subprocess.run([CTL, "--compact", "get", "candidates"], capture_output=True, text=True,
+                                       timeout=90).stdout)["groups"]
+    except Exception:
+        return set()
+    return {norm(g["key"]) for g in gs if g.get("status") or g.get("ours") or g.get("similar")}
+
+
 def collect(record_catalogs, state):
-    finds, report = {}, []
+    finds, report, entries_by_store = {}, [], {}
 
     def add(item):
         old = finds.get(item["key"])
@@ -261,6 +303,7 @@ def collect(record_catalogs, state):
         except Exception as e:
             report.append(f"{name}: FAILED ({e})")
             continue
+        entries_by_store[name] = entries
         before = state["catalogs"].get(name)
         if before is None:
             report.append(f"{name}: first read, {len(entries)} entries, nothing new until one is added")
@@ -275,13 +318,21 @@ def collect(record_catalogs, state):
             report.append(f"{name}: {len(fresh)} new of {len(entries)}")
         if record_catalogs:
             state["catalogs"][name] = sorted(set(before or []) | set(entries))
+    items = backlog(entries_by_store)
+    for item in items:
+        if item["key"] in finds:  # new today as well: one find, both signals
+            finds[item["key"]]["sources"] += item["sources"]
+        else:
+            finds[item["key"]] = item
+    report.append(f"app-stores-backlog: {len(items)} apps in 2+ stores")
     return finds, report
 
 
 def rank(f):
     gained = max([int(m.group(1).replace(",", "")) for s in f["sources"] for m in [re.search(r"\+([\d,]+) stars", s)] if m] or [0])
     proven = any(s.split(":")[0] in ("Coolify services", "Dokploy templates", "Umbrel app store", "Runtipi app store",
-                                     "selfh.st directory", "selfh.st weekly", "awesome-selfhosted") for s in f["sources"])
+                                     "selfh.st directory", "selfh.st weekly", "awesome-selfhosted",
+                                     "App stores backlog") for s in f["sources"])
     places = {s.split(":")[0].split(" (")[0] for s in f["sources"]}  # trending pages count once
     return (-len(places), not proven, -gained, -(f["stars"] or 0))
 
@@ -324,8 +375,14 @@ def main():
              if k not in state["seen"] and k not in repos and norm(f["name"]) not in names
              and not (f["url"] or "").startswith("https://github.com/two-workspaces/")]
     fresh.sort(key=rank)
+    # The backlog drains at BACKLOG a run, so a day's new finds aren't buried under it.
+    settled = decided()
+    old = [f for f in fresh if f.get("backlog") and norm(f["name"]) not in settled]
+    fresh = [f for f in fresh if not f.get("backlog")] + old[:BACKLOG]
+    fresh.sort(key=rank)
     print("\n".join("  " + r for r in report))
-    print(f"scout: {len(fresh)} new finds ({len(finds) - len(fresh)} already seen, proposed or published)"
+    print(f"scout: {len(fresh)} new finds ({len(finds) - len(fresh)} already seen, proposed or published"
+          f"{f'; {len(old)} unread in the app-store backlog' if old else ''})"
           + (f"; handing over the first {CAP}" if len(fresh) > CAP else ""))
     if listing:
         for f in fresh[:40]:

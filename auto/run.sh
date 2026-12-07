@@ -11,6 +11,7 @@
 #   build     candidates → tested drafts, never published    (jobs/build.md)
 #   publish   publish drafts the owner approved              (jobs/publish.md)
 #   upgrades  read the upgrade queue, report only            (jobs/upgrades.md)
+#   recheck   old skips whose reason may have changed        (jobs/recheck.md)
 #   JOB-retry the run JOB owes after a usage limit; nothing happens if none is owed
 # A job stopped by the Claude usage limit exits 76 and prints "retry-at @EPOCH"; hp then sets
 # a one-off timer for JOB-retry, which wakes this machine and resumes the same session.
@@ -93,17 +94,18 @@ case "$JOB" in
     (cd "$TEMPLATES" && python3 publish.py --slots 2>&1 | head -1)
     exit 0 ;;
   status)
-    for j in scout monitor build publish upgrades; do
+    for j in scout monitor build publish upgrades recheck; do
       f=$(ls -t "$AUTO/reports/"*"-$j.md" 2>/dev/null | head -1)
       [ -n "$f" ] && { echo "== $j: $(basename "$f")"; head -12 "$f"; echo; } || echo "== $j: no report yet"
     done
     exit 0 ;;
-  scout) LIMIT=60m; WAIT=7200; NEEDS_GH=0 ;;
+  scout) LIMIT=90m; WAIT=7200; NEEDS_GH=0 ;;
   monitor) LIMIT=45m; WAIT=7200; NEEDS_GH=0 ;;
   build) LIMIT=5h; WAIT=7200; NEEDS_GH=1 ;;
   publish) LIMIT=3h; WAIT=0; NEEDS_GH=1 ;;
   upgrades) LIMIT=90m; WAIT=7200; NEEDS_GH=0 ;;
-  *) echo "unknown job: '$JOB' (ping idle doctor status scout monitor build publish upgrades)"; exit 2 ;;
+  recheck) LIMIT=90m; WAIT=7200; NEEDS_GH=0 ;;
+  *) echo "unknown job: '$JOB' (ping idle doctor status scout monitor build publish upgrades recheck)"; exit 2 ;;
 esac
 
 stamp=$(date +%F-%H%M)

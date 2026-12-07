@@ -14,11 +14,12 @@ export function meta({}: Route.MetaArgs) {
 
 /** The jobs and when hp's timers start them (auto/hp/*.timer, Europe/Warsaw). */
 const JOBS = [
-  ["scout", "Scout", "Daily 06:00", "New apps from discovery feeds → proposals"],
+  ["scout", "Scout", "Daily 06:00", "New apps and the app-store backlog → proposals"],
   ["monitor", "Monitor", "Daily 06:30", "Read-only routine check"],
   ["build", "Build", "Daily 07:15", "Candidates → tested, approved drafts"],
   ["publish", "Publish", "Every 2 h at :40", "Approved drafts → live templates"],
   ["upgrades", "Upgrades", "Mondays 09:30", "Upgrade queue report"],
+  ["recheck", "Recheck", "Sundays 05:00", "Old skips whose reason may have changed"],
 ] as const;
 
 const STATUS: Record<AutoRun["status"], { label: string; className: string }> = {
@@ -79,7 +80,7 @@ export default function AutomationPage() {
         </p>
       )}
 
-      <div className={cn(DOCKET, "sm:grid-cols-2 lg:grid-cols-5")}>
+      <div className={cn(DOCKET, "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6")}>
         {JOBS.map(([job, label, when, what]) => {
           const last = runs.data?.runs.find((r) => r.job === job);
           const s = last ? STATUS[last.status] : undefined;

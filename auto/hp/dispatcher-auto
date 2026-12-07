@@ -4,7 +4,7 @@
 # uses can only run auto/run.sh on pop-os. If hp had to wake the machine, it is powered off
 # again with the existing pc_power key once the jobs are through, unless someone logged in.
 set -u
-JOB="${1:?usage: dispatcher-auto scout|monitor|build|publish|upgrades|doctor|status}"
+JOB="${1:?usage: dispatcher-auto scout|monitor|build|publish|upgrades|doctor|status (JOB-retry: the run owed after a usage limit)}"
 # POP (address of pop-os), MAC (of its wake-on-LAN port) and BROADCAST (of the network the
 # magic packet goes out on) are this network's own and live in ~/.config/dispatcher-auto.conf.
 POP="" MAC="" BROADCAST=""
@@ -25,8 +25,9 @@ up() { [ "$(pop ping 2>/dev/null)" = ok ]; }
 next_job_soon() { # a job that would wake the machine again within 45 minutes
   local now t s
   now=$(date +%s)
-  for t in scout monitor build upgrades; do
-    s=$(systemctl --user show "dispatcher-auto-$t.timer" -p NextElapseUSecRealtime --value 2>/dev/null)
+  for t in dispatcher-auto-{scout,monitor,build,upgrades}.timer \
+           $(systemctl --user list-units --all --plain --no-legend 'dispatcher-auto@*-retry.timer' 2>/dev/null | awk '{print $1}'); do
+    s=$(systemctl --user show "$t" -p NextElapseUSecRealtime --value 2>/dev/null)
     [ -n "$s" ] && s=$(date -d "$s" +%s 2>/dev/null) || continue
     [ $((s - now)) -ge 0 ] && [ $((s - now)) -le 2700 ] && return 0
   done
@@ -56,9 +57,27 @@ if ! up; then
   sleep 30 # network, time sync and user services
 fi
 
-pop "$JOB"
-rc=$?
+out=$(mktemp)
+pop "$JOB" | tee "$out"
+rc=${PIPESTATUS[0]}
 log "$JOB ended with $rc"
+# 76: the Claude usage limit stopped the job (or put it off). A one-off timer runs JOB-retry
+# when the limit resets; it wakes pop-os like any job and resumes the stopped session there.
+if [ $rc -eq 76 ]; then
+  base=${JOB%-retry}
+  at=$(sed -n 's/^retry-at @\([0-9][0-9]*\)$/\1/p' "$out" | tail -1)
+  now=$(date +%s)
+  [ -n "$at" ] || at=$((now + 3600))
+  [ "$at" -gt $((now + 60)) ] || at=$((now + 60))
+  systemctl --user stop "dispatcher-auto@$base-retry.timer" >/dev/null 2>&1
+  if systemd-run --user --quiet --on-calendar="$(date -d "@$at" '+%F %T')" \
+       --unit="dispatcher-auto@$base-retry.service" >/dev/null 2>&1; then
+    log "usage limit: $base runs again at $(date -d "@$at" '+%F %H:%M')"
+  else
+    log "usage limit: could not set the retry timer for $base"
+  fi
+fi
+rm -f "$out"
 
 # The mark outlives this run, so when jobs overlap the last one to finish powers off.
 if [ -e "$MARK" ]; then

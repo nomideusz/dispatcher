@@ -11,8 +11,13 @@
 #   build     candidates → tested drafts, never published    (jobs/build.md)
 #   publish   publish drafts the owner approved              (jobs/publish.md)
 #   upgrades  read the upgrade queue, report only            (jobs/upgrades.md)
+#   JOB-retry the run JOB owes after a usage limit; nothing happens if none is owed
+# A job stopped by the Claude usage limit exits 76 and prints "retry-at @EPOCH"; hp then sets
+# a one-off timer for JOB-retry, which wakes this machine and resumes the same session.
 set -u
 JOB="${SSH_ORIGINAL_COMMAND:-${1:-}}"
+RETRY=0
+case "$JOB" in *-retry) RETRY=1; JOB=${JOB%-retry} ;; esac
 REPO="$HOME/dev/apps/dispatcher"
 AUTO="$REPO/auto"
 TEMPLATES="$HOME/dev/railway-templates"
@@ -52,6 +57,25 @@ desk_session() { # someone using the machine: a desktop login (not the greeter) 
 # A real call, not `gh auth status`: with GH_TOKEN set and the keyring locked, status still
 # fails on the keyring entry while every command works.
 gh_ok() { timeout 20 gh api user -q .login >/dev/null 2>&1; }
+# When the usage limit named in these files resets, as an epoch with a 3-minute margin; fails
+# if no limit was hit. Claude prints e.g. "You've hit your 5-hour limit · resets 10:10am
+# (Europe/Warsaw)" or "… weekly limit · resets Dec 9, 10am (Europe/Warsaw)". A message whose
+# time can't be read means another try in an hour.
+limit_reset() {
+  local line when tz t now
+  line=$(grep -h -i -m1 -E "hit your .*limit|usage limit|limit will reset" "$@" 2>/dev/null) || return 1
+  now=$(date +%s)
+  when=$(printf '%s' "$line" | sed -nE 's/.*resets? (at )?([^()]*[0-9][^()]*).*/\2/Ip' | tr -d ',' | sed 's/ *$//')
+  tz=$(printf '%s' "$line" | sed -nE 's/.*\(([A-Za-z_]+\/[A-Za-z_\/+-]+|UTC)\).*/\1/p')
+  if [ -n "$when" ]; then
+    if [ -n "$tz" ]; then t=$(TZ="$tz" date -d "$when" +%s 2>/dev/null); else t=$(date -d "$when" +%s 2>/dev/null); fi
+  fi
+  if [ -z "${t:-}" ]; then t=$((now + 3600))
+  elif [ "$t" -le "$now" ]; then t=$((t + 86400)) # a bare time of day that already passed: tomorrow
+  fi
+  [ "$t" -gt $((now + 8 * 86400)) ] && t=$((now + 3600))
+  echo $((t + 180))
+}
 
 case "$JOB" in
   ping) echo ok; exit 0 ;;
@@ -87,8 +111,22 @@ report="$AUTO/reports/$stamp-$JOB.md"
 log="$STATE/logs/$stamp-$JOB.log"
 say() { echo "$(date '+%F %T') $*" | tee -a "$log"; }
 
+# A run owed after a usage limit: the file's first line is the session to resume, empty when
+# the job never started. Older than 8 days, it is dropped and the job starts afresh.
+owe="$STATE/owed-$JOB"
+until_file="$STATE/limit-until" # epoch when the account's usage limit resets
+resume_sid=""
+if [ -f "$owe" ] && [ $(($(date +%s) - $(stat -c %Y "$owe"))) -gt 691200 ]; then rm -f "$owe"; fi
+if [ -f "$owe" ]; then read -r resume_sid < "$owe" || true
+elif [ "$RETRY" = 1 ]; then echo "$(date '+%F %T') $JOB: no run is owed, nothing to retry"; exit 0
+fi
+put_off() { # $1 epoch of the reset
+  say "$JOB put off: the Claude usage limit resets $(date -d "@$1" '+%F %H:%M')"
+  echo "retry-at @$1"; exit 76
+}
+
 # Cheap checks first, so a run with nothing to do costs no model time.
-if [ "$JOB" = publish ]; then
+if [ "$JOB" = publish ] && [ -z "$resume_sid" ]; then
   # A slot that frees within 15 minutes is waited for: the run starts at :40 and yesterday's
   # publishes free their slots a minute or so later.
   todo=$(cd "$TEMPLATES" && python3 -I "$AUTO/approved.py" --wait 900 2>&1); rc=$?
@@ -99,13 +137,16 @@ if [ "$NEEDS_GH" = 1 ] && ! gh_ok; then
   msg="$JOB skipped: the GitHub login is locked. It lives in the desktop keyring, which opens when you log in at the desk."
   say "$msg"; printf '# %s %s\n\n%s\n' "$JOB" "$stamp" "$msg" > "$report"; exit 3
 fi
+# Another job already hit the limit: don't spend a start on it, come back after the reset.
+limit_until=$(cat "$until_file" 2>/dev/null); limit_until=${limit_until:-0}
+if [ "$limit_until" -gt "$(date +%s)" ]; then [ -f "$owe" ] || : > "$owe"; put_off "$limit_until"; fi
 
 exec 9>"$STATE/lock"
 if ! flock -w "$WAIT" 9; then say "$JOB skipped: another job holds the lock"; exit 75; fi
 
 extra=""
-if [ "$JOB" = scout ]; then
-  finds="$STATE/scout-finds.json"
+finds="$STATE/scout-finds.json"
+if [ "$JOB" = scout ] && [ -z "$resume_sid" ]; then
   if ! out=$(cd "$REPO" && python3 -I "$AUTO/scout.py" "$finds" 2>&1); then
     say "scout: collecting failed: $out"; printf '# scout %s\n\nCollecting failed:\n\n%s\n' "$stamp" "$out" > "$report"; exit 1
   fi
@@ -120,20 +161,40 @@ if ! gh_ok; then
 \`gh\` can't be used in this run: its token sits in the desktop keyring, which stays locked until the owner logs in at the desk, and a timer started this machine. The token is not dead, so don't report it as invalid and don't tell the owner to run \`gh auth login\`. Read GitHub through public pages instead, and say in one line that gh was locked."
 fi
 
-prompt="$(cat "$AUTO/jobs/$JOB.md")$extra
+when="Today is $(date +%F) ($(date +%A)), local time $(date +%H:%M) $(date +%Z). This is an unattended run started by a timer: nobody is reading along and nobody can answer a question. Your final message is saved as the report at $report, so make it the whole report."
+if [ -n "$resume_sid" ]; then
+  sid=$resume_sid
+  prompt="The Claude usage limit stopped this run part-way; it has reset now. Carry on with the same job from where you stopped. Time has passed, so first check the state of anything you were in the middle of (scratch Railway projects, drafts, half-written records) before going on.$extra
 
-Today is $(date +%F) ($(date +%A)), local time $(date +%H:%M) $(date +%Z). This is an unattended run started by a timer: nobody is reading along and nobody can answer a question. Your final message is saved as the report at $report, so make it the whole report."
-say "starting $JOB (limit $LIMIT)"
+$when The report must cover the whole job, including what you did before the stop."
+  args=(--resume "$sid")
+  say "resuming $JOB session $sid (limit $LIMIT)"
+else
+  sid=$(cat /proc/sys/kernel/random/uuid)
+  prompt="$(cat "$AUTO/jobs/$JOB.md")$extra
+
+$when"
+  args=(--session-id "$sid" --name "auto-$JOB-$stamp")
+  say "starting $JOB (limit $LIMIT)"
+fi
+rm -f "$owe"
 cd "$REPO" || exit 1
 timeout --signal=TERM --kill-after=120 "$LIMIT" \
-  claude -p "$prompt" --permission-mode bypassPermissions --output-format text --name "auto-$JOB-$stamp" \
+  claude -p "$prompt" "${args[@]}" --permission-mode bypassPermissions --output-format text \
   > "$report.tmp" 2>> "$log"
 rc=$?
+reset=""
+[ $rc -ne 0 ] && [ $rc -ne 124 ] && reset=$(limit_reset "$report.tmp" "$log")
 { printf '# %s %s\n\n' "$JOB" "$stamp"
+  [ -n "$reset" ] && printf '**Stopped by the Claude usage limit; the same session resumes after it resets, at %s.**\n\n' "$(date -d "@$reset" '+%F %H:%M')"
   [ $rc -eq 124 ] && printf '**Stopped at the %s time limit; what follows may be incomplete.**\n\n' "$LIMIT"
   [ $rc -ne 0 ] && [ $rc -ne 124 ] && printf '**The run ended with exit code %s; see %s.**\n\n' "$rc" "$log"
   cat "$report.tmp"; } > "$report"
 rm -f "$report.tmp"
+if [ -n "$reset" ]; then
+  echo "$reset" > "$until_file"; echo "$sid" > "$owe"
+  put_off "$reset"
+fi
 [ "$JOB" = scout ] && [ $rc -eq 0 ] && say "$(python3 -I "$AUTO/scout.py" --commit "$finds" 2>&1)"
 say "$JOB ended with $rc; report $report"
 exit $rc

@@ -27,7 +27,7 @@ WATCH_DAYS = 14  # the stretch pace and falls are read over
 SLOW_FILL_DAYS = 30
 HEALTH_FALL = 5  # points lost over the stretch that count as falling
 FEW_DEPLOYS = 2  # new projects in the stretch at or under which a fall is running instances
-FIX_FIRST = 10  # earning templates under the floor with no fix in hand before publishing pauses
+FIX_FIRST = 10  # earning templates under the floor with no working fix before publishing pauses
 PLUMBING = {"Storage", "Starters", "Queues"}  # databases, boilerplates and queues: not apps we build
 SECTIONS = ("health", "catalog", "upgrades", "search", "candidates", "verdict", "payouts")
 VOID = {"FAILED", "CANCELLED", "CANCELED", "REJECTED"}  # withdrawals where no money moved
@@ -290,7 +290,7 @@ def delta(now, before, key):
 
 
 def needs_fix(t):
-    """An under-floor line with no fix in hand: none pushed, or one that didn't hold.
+    """An under-floor line with no working fix: none pushed, or one that didn't hold.
 
     A pushed fix that is still waiting on its evidence (too few new projects, or a
     slow template's held canary) isn't open work, so it doesn't block publishing.
@@ -364,8 +364,11 @@ def show_health(f, last, detail=False):
     print(f"HEALTH: {len(f['low'])} live templates under {HEALTH_FLOOR}%, {f['lowEarning']} of them earning" + delta(
         {"n": f["lowEarning"]}, last and {"n": last["lowEarning"]}, "n"))
     open_ = [t for t in f["low"] if (t.get("earnedCents") or 0) > 0 and needs_fix(t)]
-    print(f"  {len(open_)} earning with no fix in hand (none pushed, or it didn't hold)"
-          + (f": {', '.join(t['name'] for t in open_)}" if open_ else ""))
+    # Each name says why, so a fix that went out but didn't hold isn't read as "no fix".
+    names = [f"{t['name']} (" + (f"fix of {t['fixedOn']} didn't hold" if t.get("fixedOn") else "no fix pushed") + ")"
+             for t in open_]
+    print(f"  {len(open_)} earning with no working fix (none pushed, or it didn't hold)"
+          + (f": {'; '.join(names)}" if names else ""))
     if len(open_) > FIX_FIRST:
         print(f"  over {FIX_FIRST}: fix before you publish")
     else:

@@ -305,3 +305,31 @@ export const verdictsQuery = queryOptions({
   queryKey: ["analytics", "verdicts"],
   queryFn: ({ signal }) => api.get("analytics/verdicts", { signal }).json<VerdictsResponse | null>(),
 });
+
+/** A template that fell under 100 and came back to exactly 100, from the
+ * hourly snapshots across their whole history (recoveries.go). */
+export interface Recovery {
+  templateId: string;
+  name: string;
+  fellAt: string;
+  /** Already under 100 when the snapshots begin. */
+  fellBeforeRecords: boolean;
+  low: number;
+  lowAt: string;
+  recoveredAt: string;
+  /** First reading under 100 after the return; null while still at 100. */
+  heldUntil: string | null;
+  /** Projects created from the low to the return. */
+  newProjects: number;
+  /** The recorded fix and upgrade days, when they fall in the dip. */
+  fixedOn?: string;
+  upgradedOn?: string;
+  healthNow: number | null;
+}
+
+export const recoveriesQuery = queryOptions({
+  queryKey: ["analytics", "recoveries"],
+  queryFn: ({ signal }) =>
+    api.get("analytics/recoveries", { signal }).json<{ recoveries: Recovery[]; depth: number; holdHours: number }>(),
+  staleTime: 10 * 60_000,
+});

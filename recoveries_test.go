@@ -1,0 +1,50 @@
+package main
+
+import (
+	"testing"
+	"time"
+)
+
+func TestFindRecoveries(t *testing.T) {
+	t0 := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	var ps []healthPoint
+	add := func(id string, hours int, health float64, projects int64) {
+		ps = append(ps, healthPoint{TemplateID: id, SampledAt: t0.Add(time.Duration(hours) * time.Hour), Health: health, Projects: projects})
+	}
+	// a: 100, dips to 80, back at 100 after 30 new projects and holds.
+	add("a", 0, 100, 10)
+	add("a", 1, 96, 10)
+	add("a", 2, 80, 12)
+	add("a", 30, 92, 30)
+	add("a", 40, 100, 42)
+	add("a", 60, 100, 45)
+	// b: shallow dip (96) back to 100: noise. Then a deep dip whose 100 lasts
+	// one hour: a blip. Then a deep dip back to 100 that held 10 h, then fell.
+	add("b", 0, 96, 5)
+	add("b", 1, 100, 5)
+	add("b", 2, 88, 5)
+	add("b", 3, 100, 5)
+	add("b", 4, 88, 5)
+	add("b", 5, 76, 5)
+	add("b", 20, 100, 5)
+	add("b", 30, 96, 6)
+	// c: under 100 from the first reading, never back.
+	add("c", 0, 50, 1)
+	add("c", 9, 60, 1)
+
+	got := findRecoveries(ps)
+	if len(got) != 2 {
+		t.Fatalf("want 2 recoveries, got %+v", got)
+	}
+	a, b := got[0], got[1]
+	if a.TemplateID != "a" || a.Low != 80 || !a.LowAt.Equal(t0.Add(2*time.Hour)) || !a.FellAt.Equal(t0.Add(time.Hour)) ||
+		!a.RecoveredAt.Equal(t0.Add(40*time.Hour)) || a.HeldUntil != nil || a.NewProjects != 30 || a.FellBeforeRecords {
+		t.Errorf("a: %+v", a)
+	}
+	// The blip's dip and the next one merge: the low is 76, counted from the
+	// dip that started at hour 2.
+	if b.TemplateID != "b" || b.Low != 76 || !b.FellAt.Equal(t0.Add(2*time.Hour)) || !b.RecoveredAt.Equal(t0.Add(20*time.Hour)) ||
+		b.HeldUntil == nil || !b.HeldUntil.Equal(t0.Add(30*time.Hour)) || b.NewProjects != 0 {
+		t.Errorf("b: %+v", b)
+	}
+}

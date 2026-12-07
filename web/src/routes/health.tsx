@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { HealthDetail } from "~/components/health-detail";
+import { HealthRecoveries } from "~/components/health-recoveries";
 import { HealthTrend } from "~/components/health-trend";
 import { type FixableRow, FixableTable } from "~/components/health-fixable";
 import { HealthWatch } from "~/components/health-watch";
@@ -132,6 +133,14 @@ export default function Health() {
             }`}
           >
             <HealthWatch templates={data.templates} series={series.data} />
+          </Section>
+
+          <Section
+            id="recoveries"
+            title="Back to 100"
+            text="Templates that fell to 92% or lower and came back to exactly 100 for at least 6 hours, across every snapshot we have. What cleared the failures on one is the pattern to try on the ones still down."
+          >
+            <HealthRecoveries />
           </Section>
 
           {selected && (

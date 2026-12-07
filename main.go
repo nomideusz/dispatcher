@@ -37,6 +37,7 @@ func main() {
 	mux.Handle("GET /api/analytics/timeline", auth(handleTimeline(db)))
 	mux.Handle("GET /api/analytics/template-health", auth(handleTemplateHealth(db)))
 	mux.Handle("GET /api/analytics/verdicts", auth(handleVerdicts(db)))
+	mux.Handle("GET /api/analytics/recoveries", auth(handleRecoveries(db)))
 	mux.Handle("POST /api/analytics/refresh", auth(handleRefreshAnalytics(db)))
 	mux.Handle("GET /api/upgrades", auth(handleUpgrades(db)))
 	mux.Handle("GET /api/links", auth(handleLinks(db)))

@@ -19,7 +19,8 @@ func TestFindRecoveries(t *testing.T) {
 	add("a", 40, 100, 42)
 	add("a", 60, 100, 45)
 	// b: 96, an hour at 100, a deep dip, another hour at 100 (blips), then a
-	// deeper dip back to 100 that held 10 h, then fell.
+	// deeper dip back to 100 that held 10 h, then fell into a dip that
+	// counts so far (7 h, down to 80) and is still under way.
 	add("b", 0, 96, 5)
 	add("b", 1, 100, 5)
 	add("b", 2, 88, 5)
@@ -27,7 +28,8 @@ func TestFindRecoveries(t *testing.T) {
 	add("b", 4, 88, 5)
 	add("b", 5, 76, 5)
 	add("b", 20, 100, 5)
-	add("b", 30, 96, 6)
+	add("b", 30, 80, 6)
+	add("b", 37, 85, 6)
 	// d: deep but only 3 hours under 100: a flap, not a recovery.
 	add("d", 0, 100, 1)
 	add("d", 1, 60, 1)
@@ -36,12 +38,23 @@ func TestFindRecoveries(t *testing.T) {
 	// c: under 100 from the first reading, never back.
 	add("c", 0, 50, 1)
 	add("c", 9, 60, 1)
+	// e: back at 100 from a 10 h dip, then flaps that don't count as dips (94
+	// for an hour, 60 for two, 70 for an hour a day later, still under way):
+	// it still holds.
+	add("e", 0, 100, 1)
+	add("e", 1, 80, 1)
+	add("e", 11, 100, 1)
+	add("e", 30, 94, 1)
+	add("e", 31, 100, 1)
+	add("e", 50, 60, 1)
+	add("e", 52, 100, 1)
+	add("e", 80, 70, 1)
 
 	got := findRecoveries(ps)
-	if len(got) != 2 {
-		t.Fatalf("want 2 recoveries, got %+v", got)
+	if len(got) != 3 {
+		t.Fatalf("want 3 recoveries, got %+v", got)
 	}
-	a, b := got[0], got[1]
+	a, b, e := got[0], got[1], got[2]
 	if a.TemplateID != "a" || a.Low != 80 || !a.LowAt.Equal(t0.Add(2*time.Hour)) || !a.FellAt.Equal(t0.Add(time.Hour)) ||
 		!a.RecoveredAt.Equal(t0.Add(40*time.Hour)) || a.HeldUntil != nil || a.NewProjects != 30 || a.FellBeforeRecords {
 		t.Errorf("a: %+v", a)
@@ -51,6 +64,9 @@ func TestFindRecoveries(t *testing.T) {
 	if b.TemplateID != "b" || b.Low != 76 || !b.FellAt.Equal(t0) || !b.FellBeforeRecords || !b.RecoveredAt.Equal(t0.Add(20*time.Hour)) ||
 		b.HeldUntil == nil || !b.HeldUntil.Equal(t0.Add(30*time.Hour)) || b.NewProjects != 0 {
 		t.Errorf("b: %+v", b)
+	}
+	if e.TemplateID != "e" || !e.RecoveredAt.Equal(t0.Add(11*time.Hour)) || e.HeldUntil != nil || e.Low != 80 {
+		t.Errorf("e: %+v", e)
 	}
 }
 

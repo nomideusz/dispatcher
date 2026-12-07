@@ -123,7 +123,7 @@ export function HealthRecoveries() {
             {head("low", "Low", { numeric: true, hint: "The lowest reading in the dip, and its day" })}
             {head("under", "Under 100", { numeric: true, hint: "From the first reading under 100 to the first back at 100; ≥ when it was already down when our snapshots begin" })}
             {head("back", "Back at 100")}
-            {head("held", "Held", { numeric: true, hint: "How long it stayed at exactly 100 after coming back" })}
+            {head("held", "Held", { numeric: true, hint: "How long it stayed at 100 after coming back, until the next dip that counts (6+ hours under 100, down to 92% or lower). Shorter or shallower flaps don't end it" })}
             {head("way", "Way back", { hint: "What most likely cleared the failures: a fix or upgrade in the dip with a deploy close to the return, else the new projects from the low to the return" })}
             <TableHead>In the dip</TableHead>
             {head("now", "Now", { numeric: true })}

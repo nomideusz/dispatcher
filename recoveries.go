@@ -99,34 +99,49 @@ func findRecoveries(points []healthPoint) []Recovery {
 	return out
 }
 
+// templateRecoveries walks one template's readings. A dip counts when it
+// reached recoveryDepth and lasted recoveryDip; a return to 100 that falls
+// back under within recoveryHold is a blip inside the dip. Once a counted
+// return holds, only the next dip that counts ends it: a flap too shallow or
+// too short to be a dip of its own doesn't, as it doesn't make a row either.
 func templateRecoveries(ps []healthPoint) []Recovery {
 	var out []Recovery
 	var dip *Recovery     // the stretch under 100 in progress
-	var pending *Recovery // a return to 100 not yet judged: it must hold first
-	counts := func(r *Recovery) bool {
-		return r.Low <= recoveryDepth && r.RecoveredAt.Sub(r.FellAt) >= recoveryDip
+	var pending *Recovery // the latest return to 100, until a counted dip ends it
+	counts := func(r *Recovery, until time.Time) bool {
+		return r.Low <= recoveryDepth && until.Sub(r.FellAt) >= recoveryDip
 	}
 	for i, p := range ps {
 		if p.Health >= 99.95 {
-			if dip != nil {
-				dip.RecoveredAt = p.SampledAt
-				dip.NewProjects = max(0, p.Projects-dip.lowProjects)
-				dip.ActiveProjects = p.ActiveProjects
-				pending, dip = dip, nil
+			if dip == nil {
+				continue
 			}
+			if pending != nil {
+				if !counts(dip, p.SampledAt) {
+					dip = nil // a flap while it held: the hold goes on
+					continue
+				}
+				if counts(pending, pending.RecoveredAt) {
+					t := dip.FellAt
+					pending.HeldUntil = &t
+					out = append(out, *pending)
+				}
+			}
+			dip.RecoveredAt = p.SampledAt
+			dip.NewProjects = max(0, p.Projects-dip.lowProjects)
+			dip.ActiveProjects = p.ActiveProjects
+			pending, dip = dip, nil
 			continue
 		}
-		if pending != nil {
-			if p.SampledAt.Sub(pending.RecoveredAt) < recoveryHold {
+		if dip == nil && pending != nil {
+			switch {
+			case p.SampledAt.Sub(pending.RecoveredAt) < recoveryHold:
 				// A blip of 100 in a flapping score: the dip goes on.
-				pending.RecoveredAt, pending.NewProjects = time.Time{}, 0
-				dip = pending
-			} else if counts(pending) {
-				t := p.SampledAt
-				pending.HeldUntil = &t
-				out = append(out, *pending)
+				pending.RecoveredAt, pending.NewProjects, pending.ActiveProjects = time.Time{}, 0, 0
+				dip, pending = pending, nil
+			case !counts(pending, pending.RecoveredAt):
+				pending = nil // its dip didn't count, so there is no hold to keep
 			}
-			pending = nil
 		}
 		if dip == nil {
 			dip = &Recovery{TemplateID: p.TemplateID, FellAt: p.SampledAt, FellBeforeRecords: i == 0, Low: p.Health, LowAt: p.SampledAt, lowProjects: p.Projects}
@@ -134,8 +149,14 @@ func templateRecoveries(ps []healthPoint) []Recovery {
 			dip.Low, dip.LowAt, dip.lowProjects = p.Health, p.SampledAt, p.Projects
 		}
 	}
-	if pending != nil && counts(pending) {
-		out = append(out, *pending) // back at 100 and still there
+	if pending != nil && counts(pending, pending.RecoveredAt) {
+		// A dip under way ends the hold once it counts so far; a shorter one
+		// may yet be a flap.
+		if dip != nil && counts(dip, ps[len(ps)-1].SampledAt) {
+			t := dip.FellAt
+			pending.HeldUntil = &t
+		}
+		out = append(out, *pending)
 	}
 	return out
 }

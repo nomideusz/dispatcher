@@ -110,6 +110,20 @@ stamp=$(date +%F-%H%M)
 report="$AUTO/reports/$stamp-$JOB.md"
 log="$STATE/logs/$stamp-$JOB.log"
 say() { echo "$(date '+%F %T') $*" | tee -a "$log"; }
+started=$(date -Is)
+# Post this run to Dispatcher's Automation page, with its report and log. A failed post
+# never stops the job; it is only logged.
+record() { # STATUS [EXIT_CODE] [RETRY_EPOCH] [SUMMARY]
+  local a=(--started "$started")
+  [ "$1" != running ] && a+=(--ended "$(date -Is)")
+  [ -n "${2:-}" ] && a+=(--rc "$2")
+  [ -n "${3:-}" ] && a+=(--retry-at "$(date -d "@$3" -Is)")
+  [ -n "${4:-}" ] && a+=(--summary "$4")
+  [ -s "$report" ] && a+=(--report "$report")
+  [ -s "$log" ] && a+=(--log "$log")
+  timeout 60 "$HOME/go/bin/dispatcherctl" --compact auto-run "${a[@]}" "$stamp-$JOB" "$1" >/dev/null 2>>"$log" ||
+    echo "$(date '+%F %T') could not post the run to Dispatcher" >> "$log"
+}
 
 # A run owed after a usage limit: the file's first line is the session to resume, empty when
 # the job never started. Older than 8 days, it is dropped and the job starts afresh.
@@ -120,8 +134,10 @@ if [ -f "$owe" ] && [ $(($(date +%s) - $(stat -c %Y "$owe"))) -gt 691200 ]; then
 if [ -f "$owe" ]; then read -r resume_sid < "$owe" || true
 elif [ "$RETRY" = 1 ]; then echo "$(date '+%F %T') $JOB: no run is owed, nothing to retry"; exit 0
 fi
-put_off() { # $1 epoch of the reset
+put_off() { # EPOCH_OF_RESET STATUS: limit (this run was stopped) or deferred (never started)
   say "$JOB put off: the Claude usage limit resets $(date -d "@$1" '+%F %H:%M')"
+  if [ "$2" = deferred ]; then record deferred 76 "$1" "Put off until $(date -d "@$1" '+%a %H:%M'): the Claude usage limit is still on."
+  else record limit 76 "$1"; fi
   echo "retry-at @$1"; exit 76
 }
 
@@ -130,28 +146,30 @@ if [ "$JOB" = publish ] && [ -z "$resume_sid" ]; then
   # A slot that frees within 15 minutes is waited for: the run starts at :40 and yesterday's
   # publishes free their slots a minute or so later.
   todo=$(cd "$TEMPLATES" && python3 -I "$AUTO/approved.py" --wait 900 2>&1); rc=$?
-  if [ $rc -ne 0 ]; then say "publish: $todo"; exit 0; fi
+  if [ $rc -ne 0 ]; then say "publish: $todo"; record idle 0 "" "$todo"; exit 0; fi
   say "publish: $todo"
 fi
 if [ "$NEEDS_GH" = 1 ] && ! gh_ok; then
   msg="$JOB skipped: the GitHub login is locked. It lives in the desktop keyring, which opens when you log in at the desk."
-  say "$msg"; printf '# %s %s\n\n%s\n' "$JOB" "$stamp" "$msg" > "$report"; exit 3
+  say "$msg"; printf '# %s %s\n\n%s\n' "$JOB" "$stamp" "$msg" > "$report"; record skipped 3 "" "$msg"; exit 3
 fi
 # Another job already hit the limit: don't spend a start on it, come back after the reset.
 limit_until=$(cat "$until_file" 2>/dev/null); limit_until=${limit_until:-0}
-if [ "$limit_until" -gt "$(date +%s)" ]; then [ -f "$owe" ] || : > "$owe"; put_off "$limit_until"; fi
+if [ "$limit_until" -gt "$(date +%s)" ]; then [ -f "$owe" ] || : > "$owe"; put_off "$limit_until" deferred; fi
 
 exec 9>"$STATE/lock"
-if ! flock -w "$WAIT" 9; then say "$JOB skipped: another job holds the lock"; exit 75; fi
+if ! flock -w "$WAIT" 9; then
+  say "$JOB skipped: another job holds the lock"; record skipped 75 "" "Skipped: another job held the lock for $((WAIT / 60)) minutes."; exit 75
+fi
 
 extra=""
 finds="$STATE/scout-finds.json"
 if [ "$JOB" = scout ] && [ -z "$resume_sid" ]; then
   if ! out=$(cd "$REPO" && python3 -I "$AUTO/scout.py" "$finds" 2>&1); then
-    say "scout: collecting failed: $out"; printf '# scout %s\n\nCollecting failed:\n\n%s\n' "$stamp" "$out" > "$report"; exit 1
+    say "scout: collecting failed: $out"; printf '# scout %s\n\nCollecting failed:\n\n%s\n' "$stamp" "$out" > "$report"; record failed 1; exit 1
   fi
   say "$out"
-  if printf '%s' "$out" | grep -q '^scout: 0 new finds'; then exit 0; fi
+  if printf '%s' "$out" | grep -q '^scout: 0 new finds'; then record idle 0 "" "$(printf '%s' "$out" | head -1)"; exit 0; fi
   extra="
 The finds file is $finds."
 fi
@@ -178,6 +196,7 @@ $when"
   say "starting $JOB (limit $LIMIT)"
 fi
 rm -f "$owe"
+record running
 cd "$REPO" || exit 1
 timeout --signal=TERM --kill-after=120 "$LIMIT" \
   claude -p "$prompt" "${args[@]}" --permission-mode bypassPermissions --output-format text \
@@ -193,8 +212,9 @@ reset=""
 rm -f "$report.tmp"
 if [ -n "$reset" ]; then
   echo "$reset" > "$until_file"; echo "$sid" > "$owe"
-  put_off "$reset"
+  put_off "$reset" limit
 fi
 [ "$JOB" = scout ] && [ $rc -eq 0 ] && say "$(python3 -I "$AUTO/scout.py" --commit "$finds" 2>&1)"
 say "$JOB ended with $rc; report $report"
+case $rc in 0) record ok 0 ;; 124) record timeout 124 ;; *) record failed "$rc" ;; esac
 exit $rc

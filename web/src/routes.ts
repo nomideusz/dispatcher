@@ -12,5 +12,6 @@ export default [
     route("race", "routes/race.tsx"),
     route("decide", "routes/decide.tsx"),
     route("payouts", "routes/payouts.tsx"),
+    route("automation", "routes/automation.tsx"),
   ]),
 ] satisfies RouteConfig;

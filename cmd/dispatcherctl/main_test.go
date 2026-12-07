@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -327,5 +329,30 @@ func TestParseCommandKind(t *testing.T) {
 	cmd, err = parseCommand([]string{"urgent", "1c1b713d-16dc", "CVE-2026-1"}, &bytes.Buffer{})
 	if err != nil || cmd.path != "/api/templates/1c1b713d-16dc/urgent" || cmd.body != `{"urgent":"CVE-2026-1"}` {
 		t.Fatalf("urgent command = %+v, %v", cmd, err)
+	}
+}
+
+func TestParseAutoRun(t *testing.T) {
+	report := filepath.Join(t.TempDir(), "r.md")
+	if err := os.WriteFile(report, []byte("# build\n\nTwo drafts."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd, err := parseCommand([]string{"auto-run", "--started", "2026-12-07T01:06:37+01:00", "--rc", "0", "--report", report, "2026-12-07-0106-build", "ok"}, &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body map[string]any
+	if err := json.Unmarshal([]byte(cmd.body), &body); err != nil {
+		t.Fatal(err)
+	}
+	if cmd.method != http.MethodPut || cmd.path != "/api/auto/runs" || body["job"] != "build" || body["status"] != "ok" ||
+		body["exitCode"] != float64(0) || body["report"] != "# build\n\nTwo drafts." || body["startedAt"] != "2026-12-07T01:06:37+01:00" {
+		t.Fatalf("got %s %s %v", cmd.method, cmd.path, body)
+	}
+	if _, err := parseCommand([]string{"auto-run", "--started", "yesterday", "2026-12-07-0106-build", "ok"}, &bytes.Buffer{}); err == nil {
+		t.Fatal("accepted a bad time")
+	}
+	if _, err := parseCommand([]string{"auto-run", "2026-12-07-0106-build", "ok"}, &bytes.Buffer{}); err == nil {
+		t.Fatal("accepted a run without --started")
 	}
 }

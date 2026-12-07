@@ -123,6 +123,7 @@ const PAGES = [
   ["/candidates", "Candidates"],
   ["/search", "Search"],
   ["/race", "Race"],
+  ["/automation", "Automation"],
 ] as const;
 
 function Header({ user }: { user: User }) {

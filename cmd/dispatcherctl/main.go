@@ -250,6 +250,8 @@ func parseCommand(args []string, stderr io.Writer) (command, error) {
 		}
 		body, _ := json.Marshal(map[string]string{"text": args[1], "note": note})
 		return command{method: http.MethodPost, path: "/api/proposals", requiresAuth: true, body: string(body)}, nil
+	case "auto-run":
+		return parseAutoRun(args[1:], stderr)
 	case "get":
 		if len(args) != 2 {
 			return command{}, fmt.Errorf("get requires exactly one API path")
@@ -357,7 +359,68 @@ Other commands:
   candidate KEY STATUS [NOTE]
                            Mark a Candidates group: shortlist or skip ("" clears),
                            with a one-line note the page shows
+  auto-run [flags] ID STATUS
+                           Record a run of the unattended jobs for the
+                           Automation page; ID is STAMP-JOB (2026-12-07-0106-build),
+                           STATUS running, ok, failed, timeout, limit, deferred,
+                           skipped or idle. Flags: --started, --ended, --retry-at
+                           (RFC 3339), --rc N, --summary TEXT, --report FILE,
+                           --log FILE
   version                  Print the CLI version
   help                     Show this help
 `)
+}
+
+// parseAutoRun builds the PUT for one run of auto/run.sh. Files are read here,
+// so a report or log that can't be read fails the command, not the server.
+func parseAutoRun(args []string, stderr io.Writer) (command, error) {
+	fs := flag.NewFlagSet("auto-run", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	started := fs.String("started", "", "when the run started (RFC 3339)")
+	ended := fs.String("ended", "", "when it ended (RFC 3339)")
+	retryAt := fs.String("retry-at", "", "when it runs again after a usage limit (RFC 3339)")
+	rc := fs.Int("rc", -1, "exit code (-1: none)")
+	summary := fs.String("summary", "", "one line; defaults to the report's first line")
+	reportPath := fs.String("report", "", "report file (markdown)")
+	logPath := fs.String("log", "", "log file")
+	if err := fs.Parse(args); err != nil {
+		return command{}, err
+	}
+	if fs.NArg() != 2 {
+		return command{}, fmt.Errorf("auto-run requires a run id (STAMP-JOB) and a status, after any flags")
+	}
+	id := fs.Arg(0)
+	dash := strings.LastIndex(id, "-")
+	if dash < 0 || dash == len(id)-1 {
+		return command{}, fmt.Errorf("run id must end in -JOB, as 2026-12-07-0106-build")
+	}
+	body := map[string]any{"id": id, "job": id[dash+1:], "status": fs.Arg(1), "summary": *summary}
+	if *started == "" {
+		return command{}, fmt.Errorf("auto-run requires --started")
+	}
+	for key, value := range map[string]string{"startedAt": *started, "endedAt": *ended, "retryAt": *retryAt} {
+		if value == "" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339, value)
+		if err != nil {
+			return command{}, fmt.Errorf("%s: %q is not an RFC 3339 time", key, value)
+		}
+		body[key] = t
+	}
+	if *rc >= 0 {
+		body["exitCode"] = *rc
+	}
+	for key, path := range map[string]string{"report": *reportPath, "log": *logPath} {
+		if path == "" {
+			continue
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return command{}, err
+		}
+		body[key] = string(data)
+	}
+	data, _ := json.Marshal(body)
+	return command{method: http.MethodPut, path: "/api/auto/runs", requiresAuth: true, body: string(data)}, nil
 }

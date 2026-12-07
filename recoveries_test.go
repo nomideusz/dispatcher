@@ -53,3 +53,26 @@ func TestFindRecoveries(t *testing.T) {
 		t.Errorf("b: %+v", b)
 	}
 }
+
+func TestPushTaken(t *testing.T) {
+	t0 := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	n := func(v int64) *int64 { return &v }
+	ps := []healthPoint{
+		{SampledAt: t0, Deployments: n(10)},
+		{SampledAt: t0.Add(24 * time.Hour), Deployments: n(10)},
+		{SampledAt: t0.Add(48 * time.Hour), Deployments: n(11)}, // the daily batch
+		{SampledAt: t0.Add(72 * time.Hour), Deployments: n(11)},
+	}
+	// Pushed at hour 1, back at 100 at hour 30: the deploy shows at hour 48,
+	// inside the day after the return.
+	if !pushTaken(ps, t0.Add(time.Hour), t0.Add(30*time.Hour)) {
+		t.Error("a deploy in the next batch should count")
+	}
+	// Pushed after that deploy: nobody took it.
+	if pushTaken(ps, t0.Add(49*time.Hour), t0.Add(60*time.Hour)) {
+		t.Error("no deploy after the push")
+	}
+	if pushTaken([]healthPoint{{SampledAt: t0}, {SampledAt: t0.Add(time.Hour), Deployments: n(3)}}, t0, t0) {
+		t.Error("an unknown count credits nothing")
+	}
+}

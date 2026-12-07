@@ -321,15 +321,22 @@ export interface Recovery {
   heldUntil: string | null;
   /** Projects created from the low to the return. */
   newProjects: number;
+  /** Projects running it at the return: with one or two, the score is a
+   * few people's services and the way back is mostly what they did. */
+  activeProjects: number;
   /** The recorded fix and upgrade days, when they fall in the dip. */
   fixedOn?: string;
   upgradedOn?: string;
+  /** The deploy count rose after the push (read a day past the return, as
+   * Railway reports it in a daily batch). An untaken push gets no credit. */
+  fixTaken: boolean;
+  upgradeTaken: boolean;
   healthNow: number | null;
 }
 
 export const recoveriesQuery = queryOptions({
   queryKey: ["analytics", "recoveries"],
   queryFn: ({ signal }) =>
-    api.get("analytics/recoveries", { signal }).json<{ recoveries: Recovery[]; depth: number; holdHours: number }>(),
+    api.get("analytics/recoveries", { signal }).json<{ recoveries: Recovery[]; depth: number; holdHours: number; dipHours: number }>(),
   staleTime: 10 * 60_000,
 });

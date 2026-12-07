@@ -16,18 +16,21 @@ type Way = "fix" | "upgrade" | "replaced" | "quiet" | "mixed";
 const REPLACED = 15;
 // At most this many new projects: the failing instances went away on their own.
 const QUIET = 2;
+// At most this many projects running it: the score is a few people's services,
+// so the way back says more about them than about the template.
+const FEW = 2;
 
 function wayOf(r: Recovery): Way {
-  if (r.fixedOn) return "fix";
-  if (r.upgradedOn) return "upgrade";
+  if (r.fixedOn && r.fixTaken) return "fix";
+  if (r.upgradedOn && r.upgradeTaken) return "upgrade";
   if (r.newProjects >= REPLACED) return "replaced";
   if (r.newProjects <= QUIET) return "quiet";
   return "mixed";
 }
 
 const WAYS: Record<Way, { label: string; text: string }> = {
-  fix: { label: "After a fix", text: "a recorded health fix went out during the dip" },
-  upgrade: { label: "After an upgrade", text: "an image upgrade went out during the dip, with no fix recorded" },
+  fix: { label: "After a fix", text: "a recorded health fix went out during the dip and someone deployed after it" },
+  upgrade: { label: "After an upgrade", text: "an upgrade went out during the dip and someone deployed after it, with no taken fix" },
   replaced: {
     label: "New deploys",
     text: `${REPLACED}+ new projects from the low to the return pushed the failing deploys out of the scored ${SCORED_DEPLOYS}`,
@@ -50,8 +53,8 @@ function fmtSpan(h: number) {
 
 function cause(r: Recovery) {
   const parts: string[] = [];
-  if (r.fixedOn) parts.push(`fix ${fmtDay(r.fixedOn)}`);
-  if (r.upgradedOn) parts.push(`upgrade ${fmtDay(r.upgradedOn)}`);
+  if (r.fixedOn) parts.push(`fix ${fmtDay(r.fixedOn)}${r.fixTaken ? "" : ", not taken"}`);
+  if (r.upgradedOn) parts.push(`upgrade ${fmtDay(r.upgradedOn)}${r.upgradeTaken ? "" : ", not taken"}`);
   parts.push(`${fmtNum(r.newProjects)} new project${r.newProjects === 1 ? "" : "s"}`);
   return parts.join(" · ");
 }
@@ -65,9 +68,10 @@ export function HealthRecoveries() {
   const name = shortNames(all.map((r) => r.name));
   const { rows, head } = useSort(
     all,
-    (r, key: "name" | "low" | "under" | "back" | "held" | "way" | "now") =>
+    (r, key: "name" | "active" | "low" | "under" | "back" | "held" | "way" | "now") =>
       ({
         name: name(r.name),
+        active: r.activeProjects,
         low: r.low,
         under: hours(r.fellAt, r.recoveredAt),
         back: r.recoveredAt,
@@ -94,6 +98,7 @@ export function HealthRecoveries() {
     { fix: 0, upgrade: 0, replaced: 0, quiet: 0, mixed: 0 },
   );
   const stillAt100 = all.filter((r) => !r.heldUntil).length;
+  const few = all.filter((r) => r.activeProjects <= FEW).length;
 
   return (
     <div className="space-y-3">
@@ -105,30 +110,34 @@ export function HealthRecoveries() {
         ))}
       </div>
       <p className="text-sm text-muted-foreground">
-        {fmtNum(all.length)} returns to 100, {fmtNum(stillAt100)} of them still at 100. Press a name for its hour-by-hour
-        detail below.
+        {fmtNum(all.length)} returns to 100, {fmtNum(stillAt100)} of them still at 100. {fmtNum(few)} rest on {FEW} or fewer
+        running projects (dimmed): there the score is a few people&apos;s services and the way back is mostly what they did,
+        so they say little about what fixes a template. A fix or upgrade counts only when the deploy count rose after
+        it. Press a name for its hour-by-hour detail below.
       </p>
       <Table rows={rows.length} limit={50} className="min-w-[56rem]">
         <TableHeader>
           <TableRow>
             {head("name", "Template")}
+            {head("active", "Projects", { numeric: true, hint: "Projects running it at the return: the deploys its score rests on" })}
             {head("low", "Low", { numeric: true, hint: "The lowest reading in the dip, and its day" })}
             {head("under", "Under 100", { numeric: true, hint: "From the first reading under 100 to the first back at 100; ≥ when it was already down when our snapshots begin" })}
             {head("back", "Back at 100")}
             {head("held", "Held", { numeric: true, hint: "How long it stayed at exactly 100 after coming back" })}
-            {head("way", "Way back", { hint: "What most likely cleared the failures: a fix or upgrade recorded in the dip first, else the new projects from the low to the return" })}
+            {head("way", "Way back", { hint: "What most likely cleared the failures: a fix or upgrade in the dip that someone deployed after, else the new projects from the low to the return" })}
             <TableHead>In the dip</TableHead>
             {head("now", "Now", { numeric: true })}
           </TableRow>
         </TableHeader>
         <TableBody>
           {rows.map((r) => (
-            <TableRow key={`${r.templateId}-${r.recoveredAt}`}>
+            <TableRow key={`${r.templateId}-${r.recoveredAt}`} className={cn(r.activeProjects <= FEW && "text-muted-foreground")}>
               <TableRowHead>
                 <Link to={detailLink(r.templateId)} preventScrollReset className="underline decoration-current/40 underline-offset-3 hover:decoration-current">
                   {name(r.name)}
                 </Link>
               </TableRowHead>
+              <TableCell numeric>{fmtNum(r.activeProjects)}</TableCell>
               <TableCell numeric>
                 {fmtNum(r.low)}%<span className="block text-xs text-muted-foreground">{fmtDay(r.lowAt)}</span>
               </TableCell>

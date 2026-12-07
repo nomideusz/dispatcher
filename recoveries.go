@@ -27,12 +27,21 @@ const recoveryHold = 6 * time.Hour
 // instance flapping, not failures something had to clear.
 const recoveryDip = 6 * time.Hour
 
+// Railway reports the deploy count in a daily batch, so a redeploy just
+// before a return can show up to a day later: deploys are read this long
+// after the return when judging whether a push was taken.
+const deployLag = 26 * time.Hour
+
 // healthPoint is one hourly reading.
 type healthPoint struct {
-	TemplateID string
-	SampledAt  time.Time
-	Health     float64
-	Projects   int64
+	TemplateID     string
+	SampledAt      time.Time
+	Health         float64
+	Projects       int64
+	ActiveProjects int64
+	// Deployments is Railway's running total of deploys; nil on snapshots
+	// taken before it was collected.
+	Deployments *int64
 }
 
 type Recovery struct {
@@ -52,11 +61,21 @@ type Recovery struct {
 	// 25 means new deploys replaced the failing ones, none means running
 	// instances came back or went away by themselves.
 	NewProjects int64 `json:"newProjects"`
+	// ActiveProjects is how many projects ran it at the return. With one or
+	// two, the score is a few people's services and the way back is mostly
+	// what they did, so it says little about what fixes a template.
+	ActiveProjects int64 `json:"activeProjects"`
 	// FixedOn and UpgradedOn are the template's recorded fix and upgrade
 	// days, when they fall between the day before the dip and the return.
-	FixedOn    string   `json:"fixedOn,omitempty"`
-	UpgradedOn string   `json:"upgradedOn,omitempty"`
-	HealthNow  *float64 `json:"healthNow"`
+	// A push is only credited when it was taken: FixTaken and UpgradeTaken
+	// say the deploy count rose between the push and a day after the return
+	// (the count arrives in a daily batch). A push nobody deployed can't
+	// have cleared anything, whatever its timing.
+	FixedOn      string   `json:"fixedOn,omitempty"`
+	FixTaken     bool     `json:"fixTaken"`
+	UpgradedOn   string   `json:"upgradedOn,omitempty"`
+	UpgradeTaken bool     `json:"upgradeTaken"`
+	HealthNow    *float64 `json:"healthNow"`
 
 	lowProjects int64 // projects at the low, to count new ones at the return
 }
@@ -88,6 +107,7 @@ func templateRecoveries(ps []healthPoint) []Recovery {
 			if dip != nil {
 				dip.RecoveredAt = p.SampledAt
 				dip.NewProjects = max(0, p.Projects-dip.lowProjects)
+				dip.ActiveProjects = p.ActiveProjects
 				pending, dip = dip, nil
 			}
 			continue
@@ -130,13 +150,22 @@ func handleRecoveries(db *gorm.DB) http.HandlerFunc {
 func loadRecoveries(ctx context.Context, db *gorm.DB) ([]Recovery, error) {
 	var points []healthPoint
 	if err := db.WithContext(ctx).Raw(`
-		SELECT template_id, sampled_at, template_health AS health, projects
+		SELECT template_id, sampled_at, template_health AS health, projects, active_projects, total_deployments AS deployments
 		FROM template_snapshots
 		WHERE status = 'PUBLISHED' AND template_health IS NOT NULL
 		ORDER BY template_id, sampled_at`).Scan(&points).Error; err != nil {
 		return nil, err
 	}
 	recs := findRecoveries(points)
+	series := map[string][]healthPoint{}
+	for start := 0; start < len(points); {
+		end := start
+		for end < len(points) && points[end].TemplateID == points[start].TemplateID {
+			end++
+		}
+		series[points[start].TemplateID] = points[start:end]
+		start = end
+	}
 
 	var latest []struct {
 		TemplateID     string
@@ -161,8 +190,12 @@ func loadRecoveries(ctx context.Context, db *gorm.DB) ([]Recovery, error) {
 		names[l.TemplateID], health[l.TemplateID] = l.Name, l.TemplateHealth
 	}
 	fixed, upgraded := map[string]string{}, map[string]string{}
+	fixedAt := map[string]time.Time{}
 	for _, f := range fixes {
 		fixed[f.TemplateID] = f.FixedOn
+		if f.FixedAt != nil {
+			fixedAt[f.TemplateID] = *f.FixedAt
+		}
 	}
 	for _, u := range upgrades {
 		upgraded[u.TemplateID] = u.UpgradedOn
@@ -179,14 +212,41 @@ func loadRecoveries(ctx context.Context, db *gorm.DB) ([]Recovery, error) {
 			continue // unpublished since
 		}
 		rec.Name, rec.HealthNow = name, health[rec.TemplateID]
-		if within(fixed[rec.TemplateID], rec) {
-			rec.FixedOn = fixed[rec.TemplateID]
+		ps := series[rec.TemplateID]
+		if day := fixed[rec.TemplateID]; within(day, rec) {
+			at, ok := fixedAt[rec.TemplateID]
+			if !ok {
+				at, _ = time.Parse(time.DateOnly, day)
+			}
+			rec.FixedOn, rec.FixTaken = day, pushTaken(ps, at, rec.RecoveredAt)
 		}
-		if within(upgraded[rec.TemplateID], rec) {
-			rec.UpgradedOn = upgraded[rec.TemplateID]
+		if day := upgraded[rec.TemplateID]; within(day, rec) {
+			at, _ := time.Parse(time.DateOnly, day)
+			rec.UpgradedOn, rec.UpgradeTaken = day, pushTaken(ps, at, rec.RecoveredAt)
 		}
 		kept = append(kept, rec)
 	}
 	sort.Slice(kept, func(i, j int) bool { return kept[i].RecoveredAt.After(kept[j].RecoveredAt) })
 	return kept, nil
+}
+
+// pushTaken says whether anyone deployed after a push: the deploy count a day
+// after the return (deployLag) is above the count when the push went out.
+// Unknown counts credit nothing.
+func pushTaken(ps []healthPoint, pushedAt, recoveredAt time.Time) bool {
+	before, after := deploysAt(ps, pushedAt), deploysAt(ps, recoveredAt.Add(deployLag))
+	return before != nil && after != nil && *after > *before
+}
+
+// deploysAt is the deploy count at the first reading at or after t, or the
+// last reading when t is past them all.
+func deploysAt(ps []healthPoint, t time.Time) *int64 {
+	i := sort.Search(len(ps), func(i int) bool { return !ps[i].SampledAt.Before(t) })
+	if i == len(ps) {
+		i = len(ps) - 1
+	}
+	if i < 0 {
+		return nil
+	}
+	return ps[i].Deployments
 }

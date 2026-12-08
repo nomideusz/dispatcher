@@ -6,7 +6,10 @@ too before deciding whether to wake pop-os.
 
   --within N   count a slot that frees in the next N seconds as free (hp: don't skip a run
                that starts a few seconds before yesterday's publish time comes round)
-  --wait N     the same, and sleep until that slot has freed (pop-os, before publishing)"""
+  --wait N     the same, and sleep until that slot has freed (pop-os, before publishing)
+  --next       one line for hp to schedule by, always exit 0: "now SUMMARY" (publishable
+               within 15 minutes), "publish-at @EPOCH SUMMARY" (approved, waiting for the
+               slot that frees then) or "none SUMMARY" (nothing approved)"""
 import datetime, json, os, re, sys, time
 
 LIST = "publish-approved.txt"
@@ -20,9 +23,11 @@ except Exception:
     DAILY_NEW = 3
 
 args = sys.argv[1:]
-within, wait = 0, False
+within, wait, nxt = 0, False, False
 if len(args) == 2 and args[0] in ("--within", "--wait"):
     within, wait = int(args[1]), args[0] == "--wait"
+elif args == ["--next"]:
+    within, nxt = 900, True
 elif args:
     sys.exit(__doc__)
 
@@ -38,7 +43,9 @@ for d in approved:
     elif not m.get("id"): stale.append(f"{d} (never test-deployed)")
     else: ready.append(d)
 if not ready:
-    print("nothing approved is waiting" + (f"; stale entries: {', '.join(stale)}" if stale else "")); sys.exit(3)
+    msg = "nothing approved is waiting" + (f"; stale entries: {', '.join(stale)}" if stale else "")
+    if nxt: print("none", msg); sys.exit(0)
+    print(msg); sys.exit(3)
 
 
 def used(now):
@@ -57,10 +64,12 @@ if len(recent) >= DAILY_NEW:
     frees = recent[0] + DAY
     secs = (frees - now).total_seconds()
     if secs > within:
-        print(f"approved and waiting: {', '.join(ready)}; no slot until {frees:%m-%d %H:%M} UTC"); sys.exit(3)
+        msg = f"approved and waiting: {', '.join(ready)}; no slot until {frees:%m-%d %H:%M} UTC"
+        if nxt: print(f"publish-at @{int(frees.timestamp()) + 30}", msg); sys.exit(0)
+        print(msg); sys.exit(3)
     if not wait:
-        print(f"approved and waiting: {', '.join(ready)}; a slot frees in {secs:.0f} s"); sys.exit(0)
+        print(("now " if nxt else "") + f"approved and waiting: {', '.join(ready)}; a slot frees in {secs:.0f} s"); sys.exit(0)
     time.sleep(secs + 15)
     now = datetime.datetime.now(datetime.timezone.utc)
     recent = used(now)
-print(f"approved and waiting: {', '.join(ready)}; {DAILY_NEW - len(recent)} slot(s) free")
+print(("now " if nxt else "") + f"approved and waiting: {', '.join(ready)}; {DAILY_NEW - len(recent)} slot(s) free")

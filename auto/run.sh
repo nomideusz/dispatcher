@@ -4,6 +4,8 @@
 # SSH_ORIGINAL_COMMAND; by hand: auto/run.sh JOB.
 #   ping      answer "ok" (hp uses it to see whether the machine is up)
 #   idle      "idle" when nobody is logged in at the desk and no Claude session runs
+#   next      when publishing is next due (approved.py --next): hp asks after a build or
+#             publish run and sets a one-off timer for the moment the next slot frees
 #   doctor    which logins the jobs can use right now
 #   status    the latest report of each job
 #   scout     new apps from discovery sources → proposals    (scout.py, jobs/scout.md)
@@ -110,6 +112,7 @@ limit_probe() {
 
 case "$JOB" in
   ping) echo ok; exit 0 ;;
+  next) cd "$TEMPLATES" && python3 -I "$AUTO/approved.py" --next; exit 0 ;;
   idle)
     if desk_session; then echo "busy: someone is logged in"
     elif [ "$(others)" -gt 0 ]; then echo "busy: a Claude session is running"
@@ -185,8 +188,8 @@ put_off() { # EPOCH_OF_RESET STATUS: limit (this run was stopped) or deferred (n
 
 # Cheap checks first, so a run with nothing to do costs no model time.
 if [ "$JOB" = publish ] && [ -z "$resume_sid" ]; then
-  # A slot that frees within 15 minutes is waited for: the run starts at :40 and yesterday's
-  # publishes free their slots a minute or so later.
+  # hp starts this run when a slot frees (or is about to): a slot that frees within 15
+  # minutes is waited for.
   todo=$(cd "$TEMPLATES" && python3 -I "$AUTO/approved.py" --wait 900 2>&1); rc=$?
   if [ $rc -ne 0 ]; then say "publish: $todo"; record idle 0 "" "$todo"; exit 0; fi
   say "publish: $todo"
@@ -232,7 +235,7 @@ if ! gh_ok; then
 \`gh\` can't be used in this run: its token sits in the desktop keyring, which stays locked until the owner logs in at the desk, and a timer started this machine. The token is not dead, so don't report it as invalid and don't tell the owner to run \`gh auth login\`. Read GitHub through public pages instead, and say in one line that gh was locked."
 fi
 
-when="Today is $(date +%F) ($(date +%A)), local time $(date +%H:%M) $(date +%Z). This is an unattended run started by a timer: nobody is reading along and nobody can answer a question. Your final message is saved as the report at $report, so make it the whole report."
+when="Today is $(date +%F) ($(date +%A)), local time $(date +%H:%M) $(date +%Z). This is an unattended run started by a timer: nobody is reading along and nobody can answer a question. Your final message is saved as the report at $report, so make it the whole report. Background agents and commands are waited for, so starting them is fine, but your last turn must still be the whole report: write it after they finish, never \"I'll write the report once they are done\"."
 if [ -n "$resume_sid" ]; then
   sid=$resume_sid
   prompt="The Claude usage limit stopped this run part-way; it has reset now. Carry on with the same job from where you stopped. Time has passed, so first check the state of anything you were in the middle of (scratch Railway projects, drafts, half-written records) before going on.$extra
@@ -251,6 +254,10 @@ fi
 rm -f "$owe"
 record running
 cd "$REPO" || exit 1
+# claude -p stops background agents 10 minutes after its last turn unless this is 0;
+# the build hands drafts to background agents, and four builds (12-01 to 12-07) lost
+# theirs that way. The outer timeout still bounds the run.
+export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0
 timeout --signal=TERM --kill-after=120 "$LIMIT" \
   claude -p "$prompt" "${args[@]}" --model "$MODEL" --permission-mode bypassPermissions --output-format text \
   > "$report.tmp" 2>> "$log"

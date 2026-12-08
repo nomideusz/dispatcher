@@ -9,3 +9,13 @@ for d in "$@"; do
 done
 python3 -I "$HOME/dev/apps/dispatcher/auto/approved.py"
 python3 publish.py --slots | tail -n +1
+# Publishing is set by slot time on hp; a new approval asks it to look in 2 minutes, once
+# Syncthing has carried the list over (it publishes then, or sets the timer for the slot).
+if [ $# -gt 0 ]; then
+  if timeout 15 ssh -o BatchMode=yes -o ConnectTimeout=5 hp \
+       "systemd-run --user --quiet --on-active=120 --unit=dispatcher-auto@publish-at-$(date +%s).service" 2>/dev/null; then
+    echo "hp checks in 2 minutes and publishes now or at the slot"
+  else
+    echo "could not reach hp; the fallback check (every 6 h) will pick it up"
+  fi
+fi

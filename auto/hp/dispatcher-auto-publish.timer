@@ -1,8 +1,10 @@
 [Unit]
-Description=Dispatcher automation: publish (approved drafts, when a slot is free)
+Description=Dispatcher automation: publish fallback check (runs are set for the slot by publish-at timers)
 
 [Timer]
-OnCalendar=*-*-* 00/2:40:00
+# hp checks its synced copies without touching pop-os; this only catches a timer lost to a
+# reboot of hp or an approval that set none.
+OnCalendar=*-*-* 00/6:40:00
 Persistent=false
 Unit=dispatcher-auto@publish.service
 

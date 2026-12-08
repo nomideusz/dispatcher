@@ -4,7 +4,11 @@
 # uses can only run auto/run.sh on pop-os. If hp had to wake the machine, it is powered off
 # again with the existing pc_power key once the jobs are through, unless someone logged in.
 set -u
-JOB="${1:?usage: dispatcher-auto scout|monitor|build|publish|upgrades|recheck|doctor|status|once-NAME (JOB-retry: the run owed after a usage limit)}"
+JOB="${1:?usage: dispatcher-auto scout|monitor|build|publish|upgrades|recheck|doctor|status|once-NAME (JOB-retry: the run owed after a usage limit; publish-at-EPOCH: the publish run set for a slot)}"
+# Publishing runs when there is something to publish, not on a clock: a publish-at-EPOCH
+# timer is set for the moment the next slot frees, after every build and publish run and
+# whenever a check finds approved drafts waiting. The publish timer is only a fallback.
+case "$JOB" in publish-at-*) JOB=publish ;; esac
 # POP (address of pop-os), MAC (of its wake-on-LAN port) and BROADCAST (of the network the
 # magic packet goes out on) are this network's own and live in ~/.config/dispatcher-auto.conf.
 POP="" MAC="" BROADCAST=""
@@ -34,17 +38,44 @@ next_job_soon() { # a job that would wake the machine again within 45 minutes
   return 1
 }
 
-if ! up; then
-  # hp has the synced approved list, drafts and publish log: don't wake the machine when
-  # nothing is approved or no slot frees within 15 minutes (pop-os waits out the rest).
-  if [ "$JOB" = publish ]; then
-    todo=$(cd "$HOME/dev/railway-templates" && python3 -I "$HOME/dev/apps/dispatcher/auto/approved.py" --within 900 2>&1); rc=$?
-    case $rc in
-      0) log "publish: $todo" ;;
-      3) log "publish: $todo; pop-os left off"; exit 0 ;;
-      *) log "publish: the slot check failed ($todo); waking pop-os to check there" ;;
-    esac
+# A one-off timer for the publish run due at EPOCH; it replaces any set before.
+publish_at() {
+  local at=$1 now t
+  now=$(date +%s)
+  [ "$at" -gt $((now + 60)) ] || at=$((now + 60))
+  for t in $(systemctl --user list-units --all --plain --no-legend 'dispatcher-auto@publish-at-*.timer' 2>/dev/null | awk '{print $1}'); do
+    systemctl --user stop "$t" >/dev/null 2>&1
+  done
+  if systemd-run --user --quiet --on-calendar="$(date -d "@$at" '+%F %T')" \
+       --unit="dispatcher-auto@publish-at-$at.service" >/dev/null 2>&1; then
+    log "publish: next run at $(date -d "@$at" '+%F %H:%M')"
+  else
+    log "publish: could not set the timer for $(date -d "@$at" '+%F %H:%M'); the fallback timer will look"
   fi
+}
+# Act on a --next line: "now …" returns 0 (publish now), anything else sets a timer or not.
+schedule() {
+  case "$1" in
+    now\ *) log "publish: ${1#now }"; return 0 ;;
+    publish-at\ @*) local at=${1#publish-at @}; at=${at%% *}; log "publish: ${1#* * }"; publish_at "$at" ;;
+    none\ *) log "publish: ${1#none }" ;;
+    *) log "publish: no answer from the slot check (${1:-empty})" ;;
+  esac
+  return 1
+}
+
+# hp has the synced approved list, drafts and publish log, so it decides here, without
+# touching pop-os, whether a publish run has anything to do (pop-os waits out the last 15
+# minutes). A failed check falls through to pop-os, which checks again with its own copy.
+if [ "$JOB" = publish ]; then
+  todo=$(cd "$HOME/dev/railway-templates" && python3 -I "$HOME/dev/apps/dispatcher/auto/approved.py" --next 2>&1)
+  case "$todo" in
+    now\ * | publish-at\ @* | none\ *) schedule "$todo" || exit 0 ;;
+    *) log "publish: the slot check failed ($todo); asking pop-os" ;;
+  esac
+fi
+
+if ! up; then
   log "pop-os is not answering; sending wake-on-LAN to $MAC"
   for _ in $(seq 1 72); do
     wakeonlan -i "$BROADCAST" "$MAC" >/dev/null 2>&1
@@ -61,6 +92,20 @@ out=$(mktemp)
 pop "$JOB" | tee "$out"
 rc=${PIPESTATUS[0]}
 log "$JOB ended with $rc"
+# After a build (it approves drafts) or a publish (it fills slots), ask pop-os, whose files
+# are fresher than the synced copies here, when publishing is next due: publish right away
+# after a build if a slot is free, otherwise set the timer for the slot.
+case "$JOB" in
+  build | build-retry | publish | publish-retry)
+    if [ $rc -ne 76 ]; then
+      if schedule "$(pop next 2>/dev/null)"; then
+        case "$JOB" in
+          build*) pop publish; log "publish ended with $?"; schedule "$(pop next 2>/dev/null)" && log "publish: still due after a publish run; the fallback timer will look again" ;;
+          *) log "publish: still due after a publish run; the fallback timer will look again" ;;
+        esac
+      fi
+    fi ;;
+esac
 # 76: the Claude usage limit stopped the job (or put it off). A one-off timer runs JOB-retry
 # when the limit resets; it wakes pop-os like any job and resumes the stopped session there.
 if [ $rc -eq 76 ]; then

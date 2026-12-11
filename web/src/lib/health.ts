@@ -26,6 +26,14 @@ export const SCORED_DEPLOYS = 25;
  * all the time, those over 50 were 80–100% off them, with fewer than 25
  * scored and moves mostly on instances already running. */
 export const SLOW_FILL_DAYS = 30;
+/** Short rises in quiet hours over the stretch from which a score reads as
+ * an instance sleeping. Free plan services sleep after 5 to 10 minutes with
+ * no outbound traffic and wake on a request, and a sleeping one seems to
+ * count as down. Inferred 11 Dec: Wealthfolio's only deployer read 0 but for
+ * weekend days and two weekday evenings, 5 rises in a week; Laya stepped up
+ * for an hour most days. Our own canaries never sleep, so they can't show
+ * it. */
+export const SLEEP_WAKES = 3;
 
 export type HealthState =
   | "fellSinceFix" // a fix is pushed, too few deploys since, and it fell anyway: instances already running
@@ -57,6 +65,10 @@ export type HealthRead = {
    * look like deployers' trials ending, not a defect. Negative or 0. */
   quietLoss: number;
   trialLoss: number;
+  /** Short swings in hours with no new project over the stretch: rises that
+   * were given back within hours, and falls that were won back as fast. */
+  wakes: number;
+  dips: number;
   /** The recorded fix: new projects since it went out (since the end of its
    * day when the time isn't known) and the health just before it; both null
    * when no sample predates it. */
@@ -100,6 +112,8 @@ export function readHealth(t: TimelineTemplate, series: HealthSeries): HealthRea
   const sumAfter = (values: (number | null)[] | undefined) => (values ?? []).slice(cut + 1).reduce<number>((a, v) => a + (v ?? 0), 0);
   const changeWithNew = sumAfter(s.changeWithNew);
   const changeWithout = sumAfter(s.changeWithout);
+  const wakes = sumAfter(s.wakes);
+  const dips = sumAfter(s.dips);
 
   // Quiet losses day by day, split by whether projects arrived TRIAL_DAYS
   // before. Days are looked up by date: the series skips days with no sample.
@@ -146,7 +160,7 @@ export function readHealth(t: TimelineTemplate, series: HealthSeries): HealthRea
               ? "runningFail"
               : "newFail"
             : "low";
-  return { now: t.health, change, newProjects, redeploys, fillDays, changeWithNew, changeWithout, quietLoss, trialLoss, fix, state, days: series.days, spark: s.health };
+  return { now: t.health, change, newProjects, redeploys, fillDays, changeWithNew, changeWithout, quietLoss, trialLoss, wakes, dips, fix, state, days: series.days, spark: s.health };
 }
 
 /** Whether a fall is the instances already running rather than new
@@ -165,6 +179,17 @@ export const trialsEnding = (r: Pick<HealthRead, "quietLoss" | "trialLoss">) => 
 export const trialNote = (r: Pick<HealthRead, "quietLoss" | "trialLoss">) =>
   trialsEnding(r)
     ? ` · ${Math.abs(r.trialLoss).toFixed(0)} of the ${Math.abs(r.quietLoss).toFixed(0)} points lost in hours with no new project came ${TRIAL_DAYS[0]}–${TRIAL_DAYS[1]} days after projects arrived, when Railway trials end: likely deployers' trials running out rather than a defect`
+    : "";
+
+/** The score keeps rising for an hour or a few and falling back, far more
+ * often than it dips and recovers: one deployer's instance sleeping and
+ * waking, which no push fixes. Inferred from timing, like trialsEnding. */
+export const sleeping = (r: Pick<HealthRead, "wakes" | "dips">) => r.wakes >= SLEEP_WAKES && r.wakes >= 2 * r.dips;
+
+/** The reading's clause for a score that swings with an instance's sleep. */
+export const sleepNote = (r: Pick<HealthRead, "wakes" | "dips">) =>
+  sleeping(r)
+    ? ` · rose and fell back ${r.wakes.toFixed(0)} times in ${WATCH_DAYS} days in hours with no new project: likely a deployer's instance asleep on the Free plan and waking when used, not a defect, and a canary won't show it`
     : "";
 
 /** A template worth a look: under the floor, or falling toward it. */

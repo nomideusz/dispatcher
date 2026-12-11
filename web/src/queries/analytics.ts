@@ -289,6 +289,11 @@ export interface HealthSeries {
      * without one is instances already running going down. */
     changeWithNew: (number | null)[];
     changeWithout: (number | null)[];
+    /** The day's short swings in hours with no new project: rises given back
+     * within hours (an instance waking and going back to sleep) and falls
+     * won back as fast (an instance restarting). */
+    wakes?: (number | null)[];
+    dips?: (number | null)[];
   }[];
 }
 

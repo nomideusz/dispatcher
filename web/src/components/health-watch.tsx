@@ -3,7 +3,7 @@ import { Fig } from "~/components/page";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableRowHead, useSort } from "~/components/ui/table";
 import { earned30, HEALTH_FLOOR } from "~/lib/catalog";
 import { fmtDay, fmtLongDay, fmtNum, fmtUsd, shortNames } from "~/lib/format";
-import { FIX_TEST_DEPLOYS, HEALTH_FALL, type HealthRead, onWatch, readHealth, runningToBlame, SCORED_DEPLOYS, SLOW_FILL_DAYS, TRIAL_DAYS, trialNote, trialsEnding, WATCH_DAYS } from "~/lib/health";
+import { FIX_TEST_DEPLOYS, HEALTH_FALL, type HealthRead, onWatch, readHealth, runningToBlame, SCORED_DEPLOYS, SLOW_FILL_DAYS, sleepNote, TRIAL_DAYS, trialNote, trialsEnding, WATCH_DAYS } from "~/lib/health";
 import { cn } from "~/lib/utils";
 import type { HealthSeries, TimelineTemplate } from "~/queries/analytics";
 
@@ -181,6 +181,7 @@ export function HealthWatch({ templates, series }: { templates: TimelineTemplate
               <TableCell className="min-w-56 text-xs text-muted-foreground">
                 {reading(r)}
                 {trialNote(r)}
+                {sleepNote(r)}
               </TableCell>
             </TableRow>
           ))}

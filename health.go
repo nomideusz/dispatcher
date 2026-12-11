@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"sort"
+	"strconv"
 	"time"
 
 	"gorm.io/gorm"
@@ -22,6 +23,10 @@ type healthDayRow struct {
 	Low           *float64
 	ChangeWithNew *float64
 	ChangeWithout *float64
+	// Wakes and Dips count the day's short swings in hours with no new
+	// project (see templateHealthSeries).
+	Wakes *int64
+	Dips  *int64
 }
 
 // templateHealthSeries is one template day by day, aligned to the
@@ -43,7 +48,22 @@ type templateHealthSeries struct {
 	// apart (the Health page's moves skip them too).
 	ChangeWithNew []*float64 `json:"changeWithNew"`
 	ChangeWithout []*float64 `json:"changeWithout"`
+	// Wakes counts the day's rises in hours with no new project that were
+	// given back within sleepSwingHours; Dips counts the falls that were won
+	// back as fast. A score that sits low and keeps rising for an hour or
+	// two is one deployer's instance waking and going back to sleep: Free
+	// plan services sleep after 5 to 10 minutes without outbound traffic,
+	// and a sleeping one seems to count as down (inferred 11 Dec:
+	// Wealthfolio's only deployer read 0 but for weekend days and two
+	// weekday evenings). Many dips and few wakes is the other way round, an
+	// instance that restarts.
+	Wakes []*int64 `json:"wakes"`
+	Dips  []*int64 `json:"dips"`
 }
+
+// sleepSwingHours is how long a rise may last and still count as a wake:
+// Wealthfolio's longest stretch awake was 5 h 18 min.
+const sleepSwingHours = 6
 
 // healthSeriesResponse is every template's health beside its project and
 // deploy counts, one value a day. Health scores the instances already
@@ -79,11 +99,16 @@ func healthDayRows(ctx context.Context, db *gorm.DB, since time.Time) ([]healthD
 		WITH s AS (
 			SELECT template_id, sampled_at, template_health, projects, total_deployments,
 			       template_health - LAG(template_health) OVER w AS step,
+			       LAG(template_health) OVER w AS before,
 			       projects > LAG(projects) OVER w AS arrived,
-			       sampled_at - LAG(sampled_at) OVER w <= INTERVAL 150 MINUTE AS close
+			       sampled_at - LAG(sampled_at) OVER w <= INTERVAL 150 MINUTE AS close,
+			       MIN(template_health) OVER ahead AS ahead_low,
+			       MAX(template_health) OVER ahead AS ahead_high
 			FROM template_snapshots
 			WHERE status = 'PUBLISHED' AND sampled_at >= ?
-			WINDOW w AS (PARTITION BY template_id ORDER BY sampled_at)
+			WINDOW w AS (PARTITION BY template_id ORDER BY sampled_at),
+			       ahead AS (PARTITION BY template_id ORDER BY sampled_at
+			                 RANGE BETWEEN CURRENT ROW AND INTERVAL `+strconv.Itoa(sleepSwingHours)+` HOUR FOLLOWING)
 		)
 		SELECT template_id, MAX(sampled_at) AS last_at,
 		       arg_max(template_health, sampled_at) FILTER (WHERE template_health IS NOT NULL) AS health,
@@ -91,7 +116,9 @@ func healthDayRows(ctx context.Context, db *gorm.DB, since time.Time) ([]healthD
 		       arg_max(total_deployments, sampled_at) FILTER (WHERE total_deployments IS NOT NULL) AS deployments,
 		       MIN(template_health) AS low,
 		       SUM(step) FILTER (WHERE close AND arrived) AS change_with_new,
-		       SUM(step) FILTER (WHERE close AND NOT arrived) AS change_without
+		       SUM(step) FILTER (WHERE close AND NOT arrived) AS change_without,
+		       COUNT(*) FILTER (WHERE close AND NOT arrived AND step > 0 AND ahead_low <= before) AS wakes,
+		       COUNT(*) FILTER (WHERE close AND NOT arrived AND step < 0 AND ahead_high >= before) AS dips
 		FROM s
 		GROUP BY template_id, CAST(timezone('UTC', sampled_at) AS DATE) -- the UTC day buildHealthSeries labels it with, whatever the server's zone
 		ORDER BY template_id, last_at`, since).Scan(&rows).Error
@@ -126,6 +153,8 @@ func buildHealthSeries(rows []healthDayRow) healthSeriesResponse {
 				Low:           make([]*float64, len(out.Days)),
 				ChangeWithNew: make([]*float64, len(out.Days)),
 				ChangeWithout: make([]*float64, len(out.Days)),
+				Wakes:         make([]*int64, len(out.Days)),
+				Dips:          make([]*int64, len(out.Days)),
 			})
 		}
 		d := index[dayOf(r)]
@@ -135,6 +164,8 @@ func buildHealthSeries(rows []healthDayRow) healthSeriesResponse {
 		out.Templates[i].Low[d] = r.Low
 		out.Templates[i].ChangeWithNew[d] = r.ChangeWithNew
 		out.Templates[i].ChangeWithout[d] = r.ChangeWithout
+		out.Templates[i].Wakes[d] = r.Wakes
+		out.Templates[i].Dips[d] = r.Dips
 	}
 	return out
 }

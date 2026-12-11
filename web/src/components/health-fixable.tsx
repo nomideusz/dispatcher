@@ -3,7 +3,7 @@ import { detailLink, fmtFill, Spark } from "~/components/health-watch";
 import { Table, TableBody, TableCell, TableHeader, TableHead, TableRow, TableRowHead, useSort } from "~/components/ui/table";
 import { earned30, HEALTH_FLOOR } from "~/lib/catalog";
 import { fmtDay, fmtNum, fmtUsd, shortNames } from "~/lib/format";
-import { badOf25, fastState, trialNote, type HealthRead, SCORED_DEPLOYS, SLOW_FILL_DAYS, type SearchStake, WATCH_DAYS } from "~/lib/health";
+import { badOf25, fastState, sleepNote, trialNote, type HealthRead, SCORED_DEPLOYS, SLOW_FILL_DAYS, type SearchStake, WATCH_DAYS } from "~/lib/health";
 import { cn } from "~/lib/utils";
 import type { TimelineTemplate } from "~/queries/analytics";
 
@@ -13,7 +13,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${fmtNum(n)} ${n =
 
 /** What the counts say about a fast template short of 100. */
 function reading(row: FixableRow) {
-  return readingOf(row) + trialNote(row.r);
+  return readingOf(row) + trialNote(row.r) + sleepNote(row.r);
 }
 
 function readingOf({ r }: FixableRow) {

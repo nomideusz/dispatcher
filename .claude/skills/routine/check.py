@@ -27,6 +27,9 @@ WATCH_DAYS = 14  # the stretch pace and falls are read over
 SLOW_FILL_DAYS = 30
 HEALTH_FALL = 5  # points lost over the stretch that count as falling
 FEW_DEPLOYS = 2  # new projects in the stretch at or under which a fall is running instances
+# Short rises in quiet hours over the stretch from which a score reads as an
+# instance asleep on the Free plan and waking when used (web/src/lib/health.ts).
+SLEEP_WAKES = 3
 FIX_FIRST = 10  # earning templates under the floor with no working fix before publishing pauses
 PLUMBING = {"Storage", "Starters", "Queues"}  # databases, boilerplates and queues: not apps we build
 SECTIONS = ("health", "catalog", "upgrades", "search", "candidates", "verdict", "payouts")
@@ -101,7 +104,7 @@ def pace(health, template_id, now_health):
     hold it."""
     series = next((t for t in health["templates"] if t["templateId"] == template_id), None) if health else None
     if not series:
-        return {"change": None, "newProjects": None, "fill": None, "changeWithNew": 0, "changeWithout": 0}
+        return {"change": None, "newProjects": None, "fill": None, "changeWithNew": 0, "changeWithout": 0, "wakes": 0, "dips": 0}
     cut = max(0, len(health["days"]) - 1 - WATCH_DAYS)
 
     def first(vs):
@@ -125,6 +128,8 @@ def pace(health, template_id, now_health):
         "fill": fill,
         "changeWithNew": moved("changeWithNew"),
         "changeWithout": moved("changeWithout"),
+        "wakes": moved("wakes"),
+        "dips": moved("dips"),
     }
 
 
@@ -282,6 +287,17 @@ def figures(timeline, upgrades, search, candidates, verdicts, health=None):
     }
 
 
+def sleep_note(t):
+    """A score that keeps rising for an hour or a few and falling back in hours
+    with no new project is one deployer's instance sleeping and waking, as on
+    the Health page. Inferred from timing: no canary of ours sleeps."""
+    wakes, dips = t.get("wakes") or 0, t.get("dips") or 0
+    if wakes < SLEEP_WAKES or wakes < 2 * dips:
+        return ""
+    return (f"  rose and fell back {wakes}x in {WATCH_DAYS}d with no new project: likely an instance "
+            f"asleep on the Free plan, not a defect, don't canary for it")
+
+
 def delta(now, before, key):
     if before is None or key not in before:
         return ""
@@ -352,7 +368,7 @@ def show_health(f, last, detail=False):
     for t in fixable:
         print(f"  {t['health']:>3}%  ${t['earned30d']:>7.2f}/30d  {t['name']}  "
               f"{t['newProjects']} new in {WATCH_DAYS}d, to 25: {fmt_fill(t['fill'])}  -> {fast_reading(t)}"
-              + fixable_fix_note(t))
+              + fixable_fix_note(t) + sleep_note(t))
     if last and "fixable" in last:
         was = {t["name"] for t in last["fixable"]}
         gone = sorted(was - {t["name"] for t in fixable})
@@ -375,7 +391,7 @@ def show_health(f, last, detail=False):
         print(f"  publishing open: the rest have a fix pushed and are waiting on new deploys or a held canary")
     for t in f["low"] if detail else f["low"][:10]:
         up = f"  upgrades pending: {', '.join(t['upgrades'])}" if t["upgrades"] else ""
-        print(f"  {t['health']:>3}%  ${t['earnedCents'] / 100:>7.2f}/30d  {t['name']}{low_note(t)}{up}")
+        print(f"  {t['health']:>3}%  ${t['earnedCents'] / 100:>7.2f}/30d  {t['name']}{low_note(t)}{sleep_note(t)}{up}")
     if not detail and len(f["low"]) > 10:
         print(f"  … {len(f['low']) - 10} more (--only health lists all)")
     if last:

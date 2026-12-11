@@ -27,6 +27,7 @@ Health holds search position, and position drives deploys, so this comes first. 
    - **A move in an hour a new project arrived** is that deploy.
    - **A move with no new project** is an instance already running changing state.
    - **A single 4-point drop** that holds while new deploys keep arriving healthy is one user's instance that will age out, not a template defect.
+   - **A score that keeps rising for an hour or a few and falling back**, in hours with no new project, is one deployer's instance asleep and waking when used. Free plan services sleep after 5 to 10 minutes with no outbound traffic, and a sleeping one seems to count as down (inferred 11 Dec from Wealthfolio, Laya and Owncast). The check and the Health page mark it "rose and fell back Nx". No push fixes it and no canary of ours shows it, because a paid workspace never sleeps.
 4. Find the root cause where the failure lives.
    - **Fast templates, and falls with new projects:** look at first boot. Check pending upgrades and their changelogs for the symptom, then read logs and memory on a fresh deploy.
    - **Slow templates falling with no new projects:** look at what kills an instance that has run for days, such as memory growth, a filling disk or a trial running out of credit. Use a held canary (`HOLD=1`) left up for hours, with memory read from Railway's metrics on this machine (see the Windows tooling memory).

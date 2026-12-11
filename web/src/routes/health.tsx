@@ -9,7 +9,7 @@ import { DOCKET, DocketCell, Fig, PageHeader, Section, useHashFollow, useUrlStat
 import { Skeleton } from "~/components/ui/skeleton";
 import { earned30, HEALTH_FLOOR } from "~/lib/catalog";
 import { fmtAgo, fmtNum } from "~/lib/format";
-import { HEALTH_FALL, isFast, isFixable, onWatch, readHealth, runningToBlame, SCORED_DEPLOYS, trialsEnding, SLOW_FILL_DAYS, searchStake, WATCH_DAYS } from "~/lib/health";
+import { HEALTH_FALL, isFast, isFixable, leftWindow, onWatch, readHealth, SCORE_WINDOW_DAYS, SCORED_DEPLOYS, scoredToBlame, SLOW_FILL_DAYS, searchStake, WATCH_DAYS } from "~/lib/health";
 import { cn } from "~/lib/utils";
 import { healthSeriesQuery, timelineQuery } from "~/queries/analytics";
 import { linksQuery } from "~/queries/links";
@@ -46,8 +46,8 @@ export default function Health() {
   const at100 = scored.filter((t) => t.health === 100).length;
   const low = scored.filter((t) => t.health! < HEALTH_FLOOR);
   const falling = reads.filter(({ r }) => r.change != null && r.change <= -HEALTH_FALL);
-  const fallingQuiet = falling.filter(({ r }) => runningToBlame(r));
-  const fallingTrials = fallingQuiet.filter(({ r }) => trialsEnding(r));
+  const fallingScored = falling.filter(({ r }) => scoredToBlame(r));
+  const fallingWindow = fallingScored.filter(({ r }) => leftWindow(r));
   const slowWatched = watched.filter(({ r }) => !isFast(r));
 
   // The detail opens on ?t=, else on what most needs a look.
@@ -97,10 +97,10 @@ export default function Health() {
             </DocketCell>
             <DocketCell label={`Falling, ${WATCH_DAYS} days`} value={fmtNum(falling.length)}>
               <p>
-                lost {HEALTH_FALL} points or more; <Fig>{fmtNum(fallingQuiet.length)}</Fig> on instances already running
-                {fallingTrials.length > 0 && (
+                lost {HEALTH_FALL} points or more; <Fig>{fmtNum(fallingScored.length)}</Fig> on deploys already in the score
+                {fallingWindow.length > 0 && (
                   <>
-                    , <Fig>{fmtNum(fallingTrials.length)}</Fig> likely trials ending
+                    , <Fig>{fmtNum(fallingWindow.length)}</Fig> of them as healthy deploys turned {SCORE_WINDOW_DAYS} days old and left it
                   </>
                 )}
               </p>
@@ -118,7 +118,7 @@ export default function Health() {
           <Section
             id="fixable"
             title="Still fixable"
-            text={`Short of 100 while ${SCORED_DEPLOYS} new projects still arrive within ${SLOW_FILL_DAYS} days. New deploys set these scores, so a bad one ages out and a fix shows within days. Let one slip and the lost rank slows deploys until the running instances set the score.`}
+            text={`Short of 100 while ${SCORED_DEPLOYS} new projects still arrive within ${SLOW_FILL_DAYS} days. New deploys set these scores, so newer ones push a bad one out and a fix shows within days. Let one slip and the lost rank slows deploys until fewer than ${SCORED_DEPLOYS} land in ${SCORE_WINDOW_DAYS} days: then each one weighs more and a bad one stays in the score for all ${SCORE_WINDOW_DAYS}.`}
           >
             <FixableTable rows={fixable} />
           </Section>
@@ -128,7 +128,7 @@ export default function Health() {
             title="Health watch"
             text={`Under ${HEALTH_FLOOR}%, or ${HEALTH_FALL} points down in ${WATCH_DAYS} days, with the most money at stake first. ${
               slowWatched.length
-                ? `${slowWatched.length} of ${watched.length} take over ${SLOW_FILL_DAYS} days to get ${SCORED_DEPLOYS} new projects, so their instances already running set the score and a push won't reach them: only new healthy deploys from others bring it back.`
+                ? `${slowWatched.length} of ${watched.length} take over ${SLOW_FILL_DAYS} days to get ${SCORED_DEPLOYS} new projects, so the score counts only their deploys of the last ${SCORE_WINDOW_DAYS} days, however many instances run. A push doesn't redeploy those: a failing one leaves the score ${SCORE_WINDOW_DAYS} days after it was made, and healthy new deploys raise it sooner.`
                 : "Judge a fix by the deploys since, not by the calendar."
             }`}
           >

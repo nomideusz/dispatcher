@@ -317,6 +317,11 @@ type projectPoint struct {
 	// is how many deploys have aged past 90 days. Nil on samples without
 	// metrics.
 	Deployments90 *int64 `json:"deployments90"`
+	// Aged marks a sample taken a score window after one a project arrived
+	// in (see agedSQL): that project's deploy turns 31 days old and leaves
+	// the score in this hour, so a health move here with no new project is
+	// most likely the count losing it.
+	Aged bool `json:"aged"`
 }
 
 // projectChanges compares the newest sample in the window with the oldest,
@@ -355,16 +360,26 @@ func handleTemplateProjects(db *gorm.DB) http.HandlerFunc {
 // templateProjectPoints reads the template-list project counts, which hold
 // Railway's real figures across the whole history (the templateMetrics
 // deployment counts run 1.5–3× higher). Only PUBLISHED rows count: IMPORTED
-// backfill rows carry zeros that would chart as a crash to nothing.
+// backfill rows carry zeros that would chart as a crash to nothing. The
+// samples are read from a score window before `since`, for agedSQL; the
+// points start at `since`.
 func templateProjectPoints(ctx context.Context, db *gorm.DB, templateID string, since time.Time) ([]projectPoint, error) {
 	points := []projectPoint{}
 	err := db.WithContext(ctx).Raw(`
-		SELECT sampled_at, projects, recent_projects, active_projects, active_deployments AS running,
-		       template_health AS health, COALESCE(total_payout, 0) AS kickback,
-		       total_deployments AS deployments, deployments_last90_days AS deployments90
-		FROM template_snapshots
-		WHERE template_id = ? AND sampled_at >= ? AND status = 'PUBLISHED'
-		ORDER BY sampled_at`, templateID, since).Scan(&points).Error
+		WITH a AS (
+			SELECT template_id, sampled_at, projects, recent_projects, active_projects, active_deployments,
+			       template_health, total_payout, total_deployments, deployments_last90_days,
+			       projects > LAG(projects) OVER (ORDER BY sampled_at) AS arrived
+			FROM template_snapshots
+			WHERE template_id = ? AND sampled_at >= ? AND status = 'PUBLISHED'
+		), p AS (
+			SELECT sampled_at, projects, recent_projects, active_projects, active_deployments AS running,
+			       template_health AS health, COALESCE(total_payout, 0) AS kickback,
+			       total_deployments AS deployments, deployments_last90_days AS deployments90,
+			       `+agedSQL+` AS aged
+			FROM a
+		)
+		SELECT * FROM p WHERE sampled_at >= ? ORDER BY sampled_at`, templateID, agedSince(since), since).Scan(&points).Error
 	return points, err
 }
 

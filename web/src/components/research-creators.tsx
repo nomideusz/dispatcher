@@ -9,6 +9,7 @@ import { ChartContainer } from "~/components/ui/chart";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableMeter, TableRow, TableRowHead, useSort } from "~/components/ui/table";
 import { fmtAgo, fmtDay, fmtNum } from "~/lib/format";
+import { SCORE_WINDOW_DAYS } from "~/lib/health";
 import { cn } from "~/lib/utils";
 import { type Creator, type CreatorChange, type CreatorListing, creatorQuery, creatorsQuery, useWatchCreator } from "~/queries/research";
 
@@ -401,7 +402,7 @@ function ListingsTable({ listings }: { listings: CreatorListing[] }) {
         <TableRow>
           {head("name", "Listing")}
           {head("created", "Published", { numeric: true })}
-          {head("health", "Health", { numeric: true, hint: "Blank: unscored, no running deploys" })}
+          {head("health", "Health", { numeric: true, hint: `Blank: unscored, no deploy of the last ${SCORE_WINDOW_DAYS} days counts toward a score` })}
           {head("active", "Active", { numeric: true })}
           {head("recent", "Projects, 90 days", { numeric: true })}
           {head("slots", "Search", { hint: "Tracked keywords where it is in the first four, best first" })}

@@ -2,10 +2,15 @@
 
 Research of 8 November 2026. It covers what Railway's marketplace search matches, how it orders results, and what that means for naming new templates and repairing existing ones.
 
+**Two corrections of 11 December.**
+
+- **The third sort key is active projects.** Earlier versions of this doc called it "running deploys". It is the listing's active projects count: the search node's `deploymentCount` equals the public `activeProjects` (checked on "obsidian": 14 and 14, while the creator's metrics page showed 21 running instances). Deploys, running instances and active projects are three different counts. Where a single template is quoted below with "N running", the figure was copied from either count at the time and hasn't been re-derived.
+- **Health counts recent deploys, not running instances.** It covers the deploys made from a template in the last 31 days, the latest 25 at most, and reads each one's state now. See "Health is a live score" under the health band.
+
 ## The short version
 
 1. **Search matches four fields: the name, the slug, the description and the category.** It does not match the readme, tags or creator. (The category was missed until 15 Nov, see the category note under the tiers.) Each query word matches the start of a word, so "supa" finds Supabase and "upabase" finds nothing. There is no stemming, no typo tolerance and no stopword list.
-2. **The order is a near-strict sort: text tier first, then health band, then running deploys.** The text tiers are:
+2. **The order is a near-strict sort: text tier first, then health band, then active projects.** The text tiers are:
    1. name *is* the query, or the slug is and the name has the query's words;
    2. name starts with it;
    3. name contains the words;
@@ -17,9 +22,9 @@ Research of 8 November 2026. It covers what Railway's marketplace search matches
    3. unscored;
    4. under 75 (corrected 3 Dec from 70: see "The cliff is at 75, not 70").
 
-   Within the top band, the template with more running deploys ranks first. This rule names the real #1 for 74% of keywords and overlaps the real top four by 80%.
+   Within the top band, the template with more active projects ranks first. This rule names the real #1 for 74% of keywords and overlaps the real top four by 80%.
 3. **Exact names win the money.** A name or slug equal to the query holds 55% of the deploy-weighted top-four slots and 53% of all #1 slots.
-4. **Health has a cliff at 100, not a slope.** 99 ranks the same as 75. Below 75, a template falls under the unscored ones, and it can fall under scored templates a tier or two lower too: our exact-name "Claude Code" at 50 is #22 for "claude code" (see Experiments). A template with no running deploys has no score at all.
+4. **Health has a cliff at 100, not a slope.** 99 ranks the same as 75. Below 75, a template falls under the unscored ones, and it can fall under scored templates a tier or two lower too: our exact-name "Claude Code" at 50 is #22 for "claude code" (see Experiments). A template with no deploy in the last 31 days has no score at all.
 5. **Reputation and readme quality don't move rank.** Partner status, creator size and public profile show no effect. Readme length, icon and support health don't either. Verified templates sit higher, but only Railway can verify one.
 6. **Most of our gaps are health, not names.** Renaming wins little and often loses keywords that the tagline was earning. The biggest single gains are three moves:
    - getting a score at all: 118 of our 183 listed templates have none;
@@ -93,7 +98,7 @@ Within tiers 0 and 1 the order is close to deterministic:
 | Rule | Tier 0 | Tier 1 |
 |---|---|---|
 | Band order: 100 → 70–99 → unscored → under 70 (as fitted 8 Nov; the cliff is at 75, see below) | 99.5% of pairs | 99.1% |
-| Inside the 100 band, more running deploys first | 100% | 99.6% |
+| Inside the 100 band, more active projects first | 100% | 99.6% |
 | Inside the middle band, scored before unscored | 96% | 93% |
 | Inside the middle band, higher health first | 86% | 88% |
 
@@ -129,9 +134,9 @@ Corrected 3 Dec 2026, after the owner noticed templates at 70–74 ranking like 
 
 So 70–74 belongs to the low band: below unscored, though higher health still sorts higher inside it. The step falls between 74 and 75 (74 lost 5 of 5, 75 won 3 of 3), with few templates near the line (about 10 at 70–74), so read it as a cutoff at 75 give or take a point. Everything else in this doc that says 70 is the old line; the bands are 100, 75–99, unscored, under 75.
 
-The 11-day panel agrees. Within the same keyword and template, +10 health moved a template 0.79 ± 0.17 positions up, and doubling running deploys moved it about 1.1 positions.
+The 11-day panel agrees. Within the same keyword and template, +10 health moved a template 0.79 ± 0.17 positions up, and doubling active projects moved it about 1.1 positions.
 
-**Health is a live score over running deploys.** Every one of the 3,815 templates with no running deploys is unscored. Of templates with one running deploy, 43% sit at exactly 100. A template that nobody runs therefore ranks with the unscored ones, below every scored 70–99 rival in its tier.
+**Health is a live score over recent deploys, not over running instances** (corrected 11 Dec). It counts the deploys made from a template in the last 31 days, the latest 25 at most, and reads each one's state now. Measured on every hourly snapshot of our templates: score moves in hours with no new project pile up 744 and 745 hours after a project arrived (93 moves against about 30 in any other two hours, 50 at most) and not at 30 days, and one template's score rested on 1 deploy while 71 instances ran. A deploy that is deleted or asleep leaves the count; a failing one stays in it until it is 31 days old. Every one of the 3,815 templates with no active projects is unscored. Of templates with one active project, 43% sit at exactly 100. A template with no deploy in the last 31 days therefore ranks with the unscored ones, below every scored 75–99 rival in its tier.
 
 ### Tiers 2 to 5 are looser
 
@@ -146,11 +151,11 @@ All of these were measured within tiers, with health and deploys held constant.
 | Readme length or quality | none (0.96× per doubling) | not searched at all |
 | Icon present | none (1.02×) | |
 | Creator's number of templates | none (1.02× per doubling) | |
-| Creator's total running deploys | none (0.99×) | |
+| Creator's total active projects | none (0.99×) | |
 | Partner maintainer (29 templates) | slightly *lower* (0.65×) | the few partners are mostly in loose tiers |
 | Public creator profile | can't be tested | `hasPublicProfile` is false for all 7,776 |
 | Support health (csat, solved) | can't be tested | set on only 12 templates |
-| Total projects ever, recent projects | none once running deploys are in | running deploys (`deploymentCount` in the search node) is what's used |
+| Total projects ever, recent projects | none once active projects are in | active projects (`deploymentCount` in the search node) is what's used |
 | Template age | slightly older first (1.10× per doubling) | small |
 | Verified (31 templates in results) | higher (2.3×) | granted by Railway, not earnable |
 
@@ -165,7 +170,7 @@ These figures cover keywords with demand where one of ours appears.
   - **118 are unscored**, usually because nothing of theirs is running.
   - 11 are under 70.
 
-We simulated each fix with the rule: tier, then band, then running deploys, against the current rivals. Estimated extra deploys per 90 days use the position curve. Rows from tiers 0–1 are reliable. Tier-2 rows are marked †.
+We simulated each fix with the rule: tier, then band, then active projects, against the current rivals. Estimated extra deploys per 90 days use the position curve. Rows from tiers 0–1 are reliable. Tier-2 rows are marked †.
 
 | Keyword | Demand | Ours now | Health → 100 gives | Template, health, running |
 |---|---|---|---|---|
@@ -186,7 +191,7 @@ We simulated each fix with the rule: tier, then band, then running deploys, agai
 
 Over all keywords, the tier 0–1 health fixes sum to about **1,800 deploys per 90 days**, or about 3,700 with the tier-2 rows. Keywords that share results are counted once per template.
 
-Size doesn't stop a template reaching exactly 100. The score covers at most the 25 most recent deploys: over 14 days Edge (578 running) and Linux Terminal (146) only took multiples of 4, while templates with fewer recent deploys take other fractions (Chromium 55, 58, 64). One broken deploy among the latest 25 costs 4 points until 25 newer ones replace it, so a busy template can return to 100 within days and lose it again just as fast (Linux Terminal: 60 for weeks before its 30 Oct switch to a prebuilt image, 100 on 7 Nov, 96 from a deploy burst on 8 Nov). For ours with 0 running, the first healthy running deploy is the whole gap.
+Size doesn't stop a template reaching exactly 100. The score covers at most the 25 most recent deploys, and only those made in the last 31 days: over 14 days Edge (578 running) and Linux Terminal (146) only took multiples of 4, while templates with fewer recent deploys take other fractions (Chromium 55, 58, 64). One broken deploy among the latest 25 costs 4 points until 25 newer ones replace it or it turns 31 days old, so a busy template can return to 100 within days and lose it again just as fast (Linux Terminal: 60 for weeks before its 30 Oct switch to a prebuilt image, 100 on 7 Nov, 96 from a deploy burst on 8 Nov). For ours with no deploy in the last 31 days, the first healthy one from someone else is the whole gap.
 
 ### Renames mostly don't pay
 
@@ -214,7 +219,7 @@ This matches the 5 Nov Twenty rename, which was reverted after "twenty crm" fell
 2. **Name it exactly the app's name when the app is the search term**: "Ghost", not "Ghost CMS + MySQL". Each extra word drops the app-name keyword from tier 0 to tier 1.
 3. **Add a tagline only to win a bigger generic word.** "| Web Shell + SSH" earns "ssh" (5,277) in tier 2. Check the generic word's demand on Dispatcher's Search page against the app name's before deciding.
 4. **Put second keywords in the description, and keep it short.** It is matched, and short descriptions rank slightly better. Spend no effort on readme keywords; the readme isn't searched.
-5. **Read tier 0 before building.** Count the exact-name and exact-slug templates at 100 for the keyword. If there are three or more with many running deploys, we start at #(n+1) at best, and only overtake them when our running count passes theirs. If tier 0 is empty or full of unscored and sub-70 templates, a healthy exact-name template takes #1.
+5. **Read tier 0 before building.** Count the exact-name and exact-slug templates at 100 for the keyword. If there are three or more with many active projects, we start at #(n+1) at best, and only overtake them when our active projects pass theirs. If tier 0 is empty or full of unscored and sub-70 templates, a healthy exact-name template takes #1.
 6. **Get it running and scored quickly.** Unscored ranks below every scored 75–99 rival in the top tiers.
 
 ### For existing templates

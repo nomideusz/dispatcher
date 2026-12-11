@@ -5,7 +5,7 @@ import { DOCKET, DocketCell } from "~/components/page";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableRowHead, useSort } from "~/components/ui/table";
 import { fmtDay, fmtNum, shortNames } from "~/lib/format";
-import { SCORED_DEPLOYS } from "~/lib/health";
+import { SCORE_WINDOW_DAYS, SCORED_DEPLOYS } from "~/lib/health";
 import { cn } from "~/lib/utils";
 import { type Recovery, recoveriesQuery } from "~/queries/analytics";
 
@@ -14,7 +14,7 @@ type Way = "fix" | "upgrade" | "replaced" | "quiet" | "mixed";
 
 // Most of the 25 scored deploys: enough new ones to push the failing ones out.
 const REPLACED = 15;
-// At most this many new projects: the failing instances went away on their own.
+// At most this many new projects: the failing deploys cleared without new ones.
 const QUIET = 2;
 // At most this many projects running it: the score is a few people's services,
 // so the way back says more about them than about the template.
@@ -37,7 +37,7 @@ const WAYS: Record<Way, { label: string; text: string }> = {
   },
   quiet: {
     label: "On its own",
-    text: `${QUIET} or fewer new projects: failing instances came back or were removed (trials ending, deployers deleting them)`,
+    text: `${QUIET} or fewer new projects: failing deploys came back, were deleted, or turned ${SCORE_WINDOW_DAYS} days old and left the score`,
   },
   mixed: { label: "Some of each", text: "a few new projects, not enough alone to replace the failing ones" },
 };

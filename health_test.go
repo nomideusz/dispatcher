@@ -120,3 +120,52 @@ func TestHealthSeriesCountsWakesAndDips(t *testing.T) {
 		}
 	}
 }
+
+func TestHealthSeriesMarksMovesAScoreWindowAfterAProject(t *testing.T) {
+	db, err := gorm.Open(duckdb.Open(filepath.Join(t.TempDir(), "health.duckdb")), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&TemplateSnapshot{}); err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2026, time.December, 2, 0, 0, 0, 0, time.UTC)
+	sample := func(id string, h, projects int, health float64) TemplateSnapshot {
+		return TemplateSnapshot{SampledAt: day.Add(time.Duration(h) * time.Hour), TemplateID: id, Status: "PUBLISHED", Projects: int64(projects), TemplateHealth: pointerTo(health)}
+	}
+	rows := []TemplateSnapshot{
+		// A project arrived 744 hours before a fall: its deploy turned 31 days
+		// old in that hour. The fall five hours later is something else.
+		sample("slow", 5-745, 1, 100), sample("slow", 5-744, 2, 100),
+		sample("slow", 4, 2, 100), sample("slow", 5, 2, 50),
+		sample("slow", 9, 2, 50), sample("slow", 10, 2, 25),
+		// The same fall 30 days after the arrival isn't one.
+		sample("month", 5-721, 1, 100), sample("month", 5-720, 2, 100),
+		sample("month", 4, 2, 100), sample("month", 5, 2, 50),
+		// 25 projects since: that deploy was already out of the latest 25.
+		sample("busy", 5-745, 1, 100), sample("busy", 5-744, 2, 100),
+		sample("busy", 3, 2, 100), sample("busy", 4, 27, 100), sample("busy", 5, 27, 50),
+	}
+	if err := gorm.G[TemplateSnapshot](db).CreateInBatches(t.Context(), &rows, 100); err != nil {
+		t.Fatal(err)
+	}
+	got, err := healthDayRows(t.Context(), db, day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := buildHealthSeries(got)
+	if len(s.Days) != 1 || s.Days[0] != "2026-12-02" {
+		t.Fatalf("days = %v: the samples read for the window aren't rows", s.Days)
+	}
+	want := map[string][2]float64{"slow": {-75, -50}, "month": {-50, 0}, "busy": {-50, 0}}
+	for _, a := range s.Templates {
+		w := want[a.TemplateID]
+		aged := 0.0
+		if a.ChangeAged[0] != nil {
+			aged = *a.ChangeAged[0]
+		}
+		if *a.ChangeWithout[0] != w[0] || aged != w[1] {
+			t.Errorf("%s: without %v, aged %v, want %v", a.TemplateID, *a.ChangeWithout[0], aged, w)
+		}
+	}
+}

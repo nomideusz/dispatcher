@@ -281,7 +281,7 @@ type workspaceTemplate struct {
 	RecentProjects int64 `json:"recentProjects"`
 	ActiveProjects int64 `json:"activeProjects"`
 	// Health is the score the marketplace shows and search sorts by. It is
-	// null until running deploys score the template, while
+	// null while no deploy of the last 31 days counts toward it, while
 	// templateMetrics.templateHealth reports 100 for it: an unscored listing
 	// sorts below every scored one at 75 or more, so the two must not merge.
 	Health *float64 `json:"health"`

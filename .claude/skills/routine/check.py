@@ -18,15 +18,18 @@ CTL = os.environ.get("DISPATCHERCTL") or shutil.which("dispatcherctl") or os.pat
 HEALTH_FLOOR = 75  # search sorts under 75 below unscored listings (probe log, 3 Dec)
 FIX_TEST_DEPLOYS = 5  # new projects a fix needs before it can be judged (Dispatcher's Health watch uses the same)
 # Health's pace, as the Health page reads it (web/src/lib/health.ts): the score
-# covers at most the 25 latest deploys. A template that collects 25 new projects
-# within about 30 days scores all 25, so new deploys set it and a fix shows in
-# days; a slower one scores fewer, and the instances already running set it
-# (measured 16 Nov over 207 templates).
+# counts the deploys made in the last 31 days, the latest 25 at most, and reads
+# each one's state now; the instances running don't enter into it (measured
+# 11 Dec over every template's hourly history). A template that collects 25 new
+# projects within those 31 days scores all 25, so new deploys set it and a fix
+# shows in days; a slower one scores fewer, each for more points, and a deploy
+# stays in its score until it is 31 days old.
 SCORED_DEPLOYS = 25
+SCORE_WINDOW_DAYS = 31
 WATCH_DAYS = 14  # the stretch pace and falls are read over
-SLOW_FILL_DAYS = 30
+SLOW_FILL_DAYS = SCORE_WINDOW_DAYS
 HEALTH_FALL = 5  # points lost over the stretch that count as falling
-FEW_DEPLOYS = 2  # new projects in the stretch at or under which a fall is running instances
+FEW_DEPLOYS = 2  # new projects in the stretch at or under which a fall is the deploys already in the score
 # Short rises in quiet hours over the stretch from which a score reads as an
 # instance asleep on the Free plan and waking when used (web/src/lib/health.ts).
 SLEEP_WAKES = 3
@@ -85,8 +88,9 @@ def get(*args):
 
 def new_since_fix(health, template_id, fixed_on):
     """New projects since the day before a fix was pushed, or None when the
-    series doesn't reach back that far. Health scores the instances already
-    running, so a fix shows only in deploys made after it."""
+    series doesn't reach back that far. Health reads deploys already made,
+    which a push doesn't redeploy, so a fix shows only in deploys made after
+    it."""
     series = next((t for t in health["templates"] if t["templateId"] == template_id), None)
     before = [i for i, d in enumerate(health["days"]) if d < fixed_on]
     if not series or not before:
@@ -99,12 +103,14 @@ def new_since_fix(health, template_id, fixed_on):
 def pace(health, template_id, now_health):
     """The stretch's figures for one template, as the Health page computes
     them: health change, new projects and the days to collect 25 at that
-    pace (inf with none), and the stretch's hour-to-hour moves split by
-    whether a new project arrived in the hour. Nones when the series doesn't
-    hold it."""
+    pace (inf with none), the stretch's hour-to-hour moves split by whether a
+    new project arrived in the hour, and of the points lost in hours without
+    one, the part lost as deploys turned 31 days old. Nones when the series
+    doesn't hold it."""
     series = next((t for t in health["templates"] if t["templateId"] == template_id), None) if health else None
     if not series:
-        return {"change": None, "newProjects": None, "fill": None, "changeWithNew": 0, "changeWithout": 0, "wakes": 0, "dips": 0}
+        return {"change": None, "newProjects": None, "fill": None, "changeWithNew": 0, "changeWithout": 0,
+                "quietLoss": 0, "windowLoss": 0, "wakes": 0, "dips": 0}
     cut = max(0, len(health["days"]) - 1 - WATCH_DAYS)
 
     def first(vs):
@@ -122,12 +128,25 @@ def pace(health, template_id, now_health):
         # The days after the stretch's first, which the change starts from.
         return round(sum(v or 0 for v in (series.get(key) or [])[cut + 1:]))
 
+    # Quiet losses day by day, and the part of each the server traced to a
+    # deploy turning 31 days old: no more than the day lost, and nothing on a
+    # day those hours gained.
+    quiet = window = 0
+    aged = series.get("changeAged") or []
+    for i, v in enumerate(series.get("changeWithout") or []):
+        if i <= cut or v is None or v >= 0:
+            continue
+        quiet += v
+        window += max(v, min(0, (aged[i] if i < len(aged) else None) or 0))
+
     return {
         "change": None if then is None or now_health is None else round(now_health - then),
         "newProjects": new,
         "fill": fill,
         "changeWithNew": moved("changeWithNew"),
         "changeWithout": moved("changeWithout"),
+        "quietLoss": round(quiet),
+        "windowLoss": round(window),
         "wakes": moved("wakes"),
         "dips": moved("dips"),
     }
@@ -174,7 +193,7 @@ def fast_reading(t):
         return (f"lost {-t['changeWithNew']} in the hours new projects landed ({new} new in {WATCH_DAYS}d): "
                 f"new deploys failing, canary a fresh deploy now")
     if t["change"] is not None and t["change"] < 0 and t.get("changeWithout", 0) < 0:
-        return (f"lost {-t['changeWithout']} in hours with no new project: instances already running went down, "
+        return (f"lost {-t['changeWithout']} in hours with no new project: deploys already in the score went down or left it, "
                 f"not new deploys; {bad} of {SCORED_DEPLOYS} down, ages out within ~{fmt_fill(t['fill'])} if new deploys stay healthy")
     return f"{bad} of {SCORED_DEPLOYS} down, ages out within ~{fmt_fill(t['fill'])} if new deploys come up healthy"
 
@@ -298,6 +317,18 @@ def sleep_note(t):
             f"asleep on the Free plan, not a defect, don't canary for it")
 
 
+def window_note(t):
+    """Most of what a score lost in hours with no new project came as deploys
+    turned 31 days old, as on the Health page: healthy ones left the count
+    while failing ones stayed, so nothing went down. The failing ones leave
+    the same way, each 31 days after it was made."""
+    quiet, window = t.get("quietLoss") or 0, t.get("windowLoss") or 0
+    if quiet > -4 or window > quiet / 2:
+        return ""
+    return (f"  {-window} of the {-quiet} lost in hours with no new project came {SCORE_WINDOW_DAYS}d after a project arrived: "
+            f"healthy deploys left the count while failing ones stayed, nothing new went down, don't hunt a defect for it")
+
+
 def delta(now, before, key):
     if before is None or key not in before:
         return ""
@@ -330,8 +361,8 @@ def low_note(t):
         note += f"  fix pushed {t['fixedOn']}"
         if since is not None:
             note += f", {since} new since"
-            # Pace first: a slow template's score follows instances already running
-            # (trials ending, mostly), so new projects since the fix can't judge it.
+            # Pace first: a slow template gets too few new deploys to judge a fix by,
+            # and its score also moves as deploys turn 31 days old and leave it.
             if slow:
                 note += " (slow: verify with a held canary, not the score)"
             elif since >= FIX_TEST_DEPLOYS:
@@ -341,11 +372,12 @@ def low_note(t):
         floor = t.get("floorAtFix")
         if floor is not None and t["health"] < floor and not since:
             note += (f"  fell under {floor:.0f}% (its low around the fix) with no new projects: "
-                     f"running instances failing, look again")
+                     f"deploys made before the fix went down or left the score, look again")
     elif t.get("change") is not None and t["change"] <= -HEALTH_FALL and (
         (t.get("newProjects") or 0) <= FEW_DEPLOYS or t.get("changeWithout", 0) <= -HEALTH_FALL
     ):
-        note += f"  fell {-t['change']} ({-t.get('changeWithout', 0)} in hours with no new project): running instances failing"
+        note += (f"  fell {-t['change']} ({-t.get('changeWithout', 0)} in hours with no new project): "
+                 f"deploys already in the score went down or left it")
     return note
 
 
@@ -368,7 +400,7 @@ def show_health(f, last, detail=False):
     for t in fixable:
         print(f"  {t['health']:>3}%  ${t['earned30d']:>7.2f}/30d  {t['name']}  "
               f"{t['newProjects']} new in {WATCH_DAYS}d, to 25: {fmt_fill(t['fill'])}  -> {fast_reading(t)}"
-              + fixable_fix_note(t) + sleep_note(t))
+              + fixable_fix_note(t) + window_note(t) + sleep_note(t))
     if last and "fixable" in last:
         was = {t["name"] for t in last["fixable"]}
         gone = sorted(was - {t["name"] for t in fixable})
@@ -391,7 +423,7 @@ def show_health(f, last, detail=False):
         print(f"  publishing open: the rest have a fix pushed and are waiting on new deploys or a held canary")
     for t in f["low"] if detail else f["low"][:10]:
         up = f"  upgrades pending: {', '.join(t['upgrades'])}" if t["upgrades"] else ""
-        print(f"  {t['health']:>3}%  ${t['earnedCents'] / 100:>7.2f}/30d  {t['name']}{low_note(t)}{sleep_note(t)}{up}")
+        print(f"  {t['health']:>3}%  ${t['earnedCents'] / 100:>7.2f}/30d  {t['name']}{low_note(t)}{window_note(t)}{sleep_note(t)}{up}")
     if not detail and len(f["low"]) > 10:
         print(f"  … {len(f['low']) - 10} more (--only health lists all)")
     if last:
@@ -499,11 +531,11 @@ def search_why(search, timeline, n=12):
         if better:
             why = f"{len(better)} above have a better tier ({TIERS[tier(k['query'], better[0]['name'], better[0]['code'])]}: {better[0]['name']})"
         else:
-            why = f"same tier as the {len(above)} above: health band, then running deploys"
+            why = f"same tier as the {len(above)} above: health band, then active projects"
         rows.append((k["demand"], f"    {k['query']} #{mine['position']}  demand {k['demand']:,}: ours {TIERS[ours]}, health {band(t)},"
                      f" {t.get('activeProjects') or 0} active; {why}"))
     rows.sort(key=lambda r: -r[0])
-    print(f"  own keywords not at #1 ({len(rows)}), biggest first; tier > health band > running deploys:")
+    print(f"  own keywords not at #1 ({len(rows)}), biggest first; tier > health band > active projects:")
     for _, line in rows[:n]:
         print(line)
     if len(rows) > n:

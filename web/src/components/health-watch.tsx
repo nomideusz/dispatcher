@@ -3,7 +3,7 @@ import { Fig } from "~/components/page";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableRowHead, useSort } from "~/components/ui/table";
 import { earned30, HEALTH_FLOOR } from "~/lib/catalog";
 import { fmtDay, fmtLongDay, fmtNum, fmtUsd, shortNames } from "~/lib/format";
-import { FIX_TEST_DEPLOYS, HEALTH_FALL, type HealthRead, onWatch, readHealth, runningToBlame, SCORED_DEPLOYS, SLOW_FILL_DAYS, sleepNote, TRIAL_DAYS, trialNote, trialsEnding, WATCH_DAYS } from "~/lib/health";
+import { FIX_TEST_DEPLOYS, HEALTH_FALL, type HealthRead, leftWindow, onWatch, readHealth, SCORE_WINDOW_DAYS, SCORED_DEPLOYS, scoredToBlame, SLOW_FILL_DAYS, sleepNote, WATCH_DAYS, windowNote } from "~/lib/health";
 import { cn } from "~/lib/utils";
 import type { HealthSeries, TimelineTemplate } from "~/queries/analytics";
 
@@ -14,17 +14,17 @@ function reading(r: HealthRead) {
   const since = r.fix?.newSince;
   switch (r.state) {
     case "fellSinceFix":
-      return `Fell from ${r.fix!.healthThen!.toFixed(0)}% to ${r.now.toFixed(0)}% since the fix pushed ${fmtDay(r.fix!.on)}, with ${plural(since!, "new project")}: instances already running went down, which the fix didn't reach`;
+      return `Fell from ${r.fix!.healthThen!.toFixed(0)}% to ${r.now.toFixed(0)}% since the fix pushed ${fmtDay(r.fix!.on)}, with ${plural(since!, "new project")}: deploys made before the fix went down or left the score, which the fix didn't reach`;
     case "untested":
       return `Fix pushed ${fmtDay(r.fix!.on)}${r.fix!.healthThen != null ? ` at ${r.fix!.healthThen.toFixed(0)}%` : ""}: ${plural(since!, "new project")} since, too few to judge it`;
     case "notHeld":
       return since == null
         ? `Fix pushed ${fmtDay(r.fix!.on)} and still under ${HEALTH_FLOOR}%`
         : `Fix pushed ${fmtDay(r.fix!.on)} didn't hold: ${plural(since, "new project")} since, still under ${HEALTH_FLOOR}%`;
-    case "runningFail":
+    case "scoredFail":
       return (r.newProjects ?? 0) <= 2
-        ? `Falling with ${plural(r.newProjects ?? 0, "new project")}: instances already running went down`
-        : `Fell in hours with no new project, ${plural(r.newProjects ?? 0, "new project")} around it: instances already running went down`;
+        ? `Falling with ${plural(r.newProjects ?? 0, "new project")}: deploys already in the score went down or left it`
+        : `Fell in hours with no new project, ${plural(r.newProjects ?? 0, "new project")} around it: deploys already in the score went down or left it`;
     case "newFail":
       return `Falling as ${plural(r.newProjects ?? 0, "new project")} landed: canary a fresh deploy`;
     default:
@@ -108,18 +108,18 @@ export function HealthWatch({ templates, series }: { templates: TimelineTemplate
   const count = (state: HealthRead["state"]) => watched.filter(({ r }) => r.state === state).length;
   // The same rule as the page's Falling figure, so the two agree.
   const falling = watched.filter(({ r }) => r.change != null && r.change <= -HEALTH_FALL);
-  const fallingRunning = falling.filter(({ r }) => runningToBlame(r));
-  const fallingTrials = fallingRunning.filter(({ r }) => trialsEnding(r)).length;
+  const fallingScored = falling.filter(({ r }) => scoredToBlame(r));
+  const fallingWindow = fallingScored.filter(({ r }) => leftWindow(r)).length;
   return (
     <div className="space-y-3">
       <p className="max-w-[80ch] text-sm text-muted-foreground">
         <Fig>{fmtNum(low.length)}</Fig> under {HEALTH_FLOOR}%, <Fig>{fmtNum(low.filter(({ t }) => earned30(t) > 0).length)}</Fig> of
         them earning{watched.length > low.length && <>; <Fig>{fmtNum(watched.length - low.length)}</Fig> more falling</>}.{" "}
-        <Fig>{fmtNum(falling.length)}</Fig> fell {HEALTH_FALL} points or more in {WATCH_DAYS} days, <Fig>{fmtNum(fallingRunning.length)}</Fig> of
-        them on instances already running
-        {fallingTrials > 0 && (
+        <Fig>{fmtNum(falling.length)}</Fig> fell {HEALTH_FALL} points or more in {WATCH_DAYS} days, <Fig>{fmtNum(fallingScored.length)}</Fig> of
+        them on deploys already in the score
+        {fallingWindow > 0 && (
           <>
-            , <Fig>{fmtNum(fallingTrials)}</Fig> of those about {TRIAL_DAYS[0] + 1} days after projects arrived, when Railway trials end
+            , <Fig>{fmtNum(fallingWindow)}</Fig> of those as healthy deploys turned {SCORE_WINDOW_DAYS} days old and left it
           </>
         )}
         . Of the fixes, <Fig>{fmtNum(count("untested"))}</Fig> can&apos;t be judged yet,{" "}
@@ -135,17 +135,17 @@ export function HealthWatch({ templates, series }: { templates: TimelineTemplate
         <TableHeader>
           <TableRow>
             {head("name", "Template")}
-            {head("health", "Health", { numeric: true, hint: `Share of recent deploys that are up. Under ${HEALTH_FLOOR}% search sorts it below unscored listings` })}
+            {head("health", "Health", { numeric: true, hint: `Share of the deploys made in the last ${SCORE_WINDOW_DAYS} days, the latest ${SCORED_DEPLOYS} at most, that are up now. Under ${HEALTH_FLOOR}% search sorts it below unscored listings` })}
             {head("change", `${WATCH_DAYS} days`, { numeric: true, hint: `Points gained or lost over the last ${WATCH_DAYS} days` })}
             <TableHead className="max-sm:hidden" hint={`Health day by day on a 0 to 100 scale. The dashed line is ${HEALTH_FLOOR}%; the upright one is the day a fix was pushed`}>
               Last {series.days.length}d
             </TableHead>
             {head("newProjects", "New", { numeric: true, hint: `Projects made from it in the last ${WATCH_DAYS} days. Only these can show whether the current image deploys well` })}
             {head("redeploys", "Redeploys", { numeric: true, hint: `Deploys in the last ${WATCH_DAYS} days beyond the new projects: deployers redeploying what they already run, and our own canaries. Railway counts them about once a day` })}
-            {head("fill", `To ${SCORED_DEPLOYS}`, { numeric: true, hint: `Days to collect ${SCORED_DEPLOYS} new projects at the last ${WATCH_DAYS} days' pace. Health scores at most the ${SCORED_DEPLOYS} latest deploys. Within ${SLOW_FILL_DAYS} days all ${SCORED_DEPLOYS} count: health moves in steps of 4 as new deploys land, and a bad one ages out. Past that, fewer count, so it moves in odd steps and mostly on instances already running` })}
-            {head("fix", "Since fix", { numeric: true, hint: `New projects since the fix went out (since the end of its day when only the day was recorded). Under ${FIX_TEST_DEPLOYS}, the fix can't be judged: health scores the instances already running` })}
+            {head("fill", `To ${SCORED_DEPLOYS}`, { numeric: true, hint: `Days to collect ${SCORED_DEPLOYS} new projects at the last ${WATCH_DAYS} days' pace. Health counts the deploys made in the last ${SCORE_WINDOW_DAYS} days, the latest ${SCORED_DEPLOYS} at most. Within ${SLOW_FILL_DAYS} days all ${SCORED_DEPLOYS} count: health moves in steps of 4 as new deploys land, and newer ones push a bad one out. Past that, fewer count, so it moves in odd steps and a deploy stays in the score until it is ${SCORE_WINDOW_DAYS} days old` })}
+            {head("fix", "Since fix", { numeric: true, hint: `New projects since the fix went out (since the end of its day when only the day was recorded). Under ${FIX_TEST_DEPLOYS}, the fix can't be judged: health reads deploys made before it, which a push doesn't redeploy` })}
             {head("earned", "Earned 30d", { numeric: true })}
-            {head("running", "Running", { numeric: true, hint: "Service instances up now" })}
+            {head("running", "Running", { numeric: true, hint: `Service instances up now. Health doesn't count these: only deploys made in the last ${SCORE_WINDOW_DAYS} days` })}
             <TableHead>Reading</TableHead>
           </TableRow>
         </TableHeader>
@@ -169,7 +169,7 @@ export function HealthWatch({ templates, series }: { templates: TimelineTemplate
               <TableCell
                 numeric
                 className={cn(r.fillDays == null && "text-muted-foreground")}
-                title={r.fillDays != null && r.fillDays > SLOW_FILL_DAYS ? `Fewer than ${SCORED_DEPLOYS} deploys are likely scored` : undefined}
+                title={r.fillDays != null && r.fillDays > SLOW_FILL_DAYS ? `Fewer than ${SCORED_DEPLOYS} deploys are scored: only those of the last ${SCORE_WINDOW_DAYS} days` : undefined}
               >
                 {r.fillDays == null ? "—" : fmtFill(r.fillDays)}
               </TableCell>
@@ -180,7 +180,7 @@ export function HealthWatch({ templates, series }: { templates: TimelineTemplate
               <TableCell numeric>{t.running == null ? "—" : fmtNum(t.running)}</TableCell>
               <TableCell className="min-w-56 text-xs text-muted-foreground">
                 {reading(r)}
-                {trialNote(r)}
+                {windowNote(r)}
                 {sleepNote(r)}
               </TableCell>
             </TableRow>

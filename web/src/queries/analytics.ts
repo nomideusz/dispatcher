@@ -147,6 +147,10 @@ export interface ProjectPoint {
   /** Every deploy so far, redeploys into existing projects included; null on
    * a sample without metrics. */
   deployments: number | null;
+  /** A project arrived 31 days before this sample, give or take the hour:
+   * its deploy leaves the score here, so a health move with no new project
+   * is most likely the count losing it. */
+  aged?: boolean;
 }
 
 export interface TemplateProjects {
@@ -286,9 +290,13 @@ export interface HealthSeries {
     low: (number | null)[];
     /** The day's hour-to-hour health moves, summed by whether a new project
      * arrived in the hour: a fall with one is new deploys failing, a fall
-     * without one is instances already running going down. */
+     * without one is deploys already in the score going down or leaving it. */
     changeWithNew: (number | null)[];
     changeWithout: (number | null)[];
+    /** The part of changeWithout that came 31 days after a project arrived,
+     * to the hour: a deploy turning 31 days old and leaving the score, not
+     * one changing state. */
+    changeAged?: (number | null)[];
     /** The day's short swings in hours with no new project: rises given back
      * within hours (an instance waking and going back to sleep) and falls
      * won back as fast (an instance restarting). */
@@ -298,12 +306,11 @@ export interface HealthSeries {
 }
 
 /** 45 days: long enough to hold a fix pushed a month ago and the health it
- * stood at before. */
+ * stood at before. The server reads further back by itself to mark the
+ * moves that came as deploys turned 31 days old. */
 export const healthSeriesQuery = queryOptions({
-  // 48 days: the 14-day stretch plus the 33 days before it that trial ends
-  // are traced back over, and a day's margin.
-  queryKey: ["analytics", "template-health", 48],
-  queryFn: ({ signal }) => api.get("analytics/template-health", { searchParams: { days: 48 }, signal }).json<HealthSeries>(),
+  queryKey: ["analytics", "template-health", 45],
+  queryFn: ({ signal }) => api.get("analytics/template-health", { searchParams: { days: 45 }, signal }).json<HealthSeries>(),
 });
 
 export const verdictsQuery = queryOptions({

@@ -6,8 +6,9 @@ import { TemplateProjects } from "~/components/template-projects";
 import { Button } from "~/components/ui/button";
 import { VerdictGuide, verdictNote } from "~/components/verdict-guide";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableMeter, TableRow, TableRowHead, TableSortHead } from "~/components/ui/table";
-import { DAY, daysToPay } from "~/lib/catalog";
+import { DAY, daysToPay, HEALTH_FLOOR } from "~/lib/catalog";
 import { fmtCents, fmtDay, fmtDayTime, fmtLongDay, fmtNum, fmtUsd, shortNames } from "~/lib/format";
+import { SCORE_WINDOW_DAYS, SCORED_DEPLOYS } from "~/lib/health";
 import { cn } from "~/lib/utils";
 import {
   type Kind,
@@ -237,7 +238,7 @@ export function TemplatesTable({
               {header(
                 "health",
                 "Health",
-                `Share of recent deploys that came up, as the marketplace shows it. Unscored: no running deploys have scored it yet, and search sorts it below every listing at 70% or more. A red "support" beside it: support health is under ${SUPPORT_BONUS_THRESHOLD}%, so no +10% kickback bonus`,
+                `Share of the deploys made in the last ${SCORE_WINDOW_DAYS} days (the latest ${SCORED_DEPLOYS} at most) that are up now, as the marketplace shows it. Unscored: none of those counts toward a score yet, and search sorts it below every listing at ${HEALTH_FLOOR}% or more. A red "support" beside it: support health is under ${SUPPORT_BONUS_THRESHOLD}%, so no +10% kickback bonus`,
               )}
               <TableHead className="max-sm:hidden" hint="New projects above the line, kickback below, day by day">
                 Last {dates.length}d
@@ -551,7 +552,7 @@ function Health({ r }: { r: Row }) {
   const title = [
     r.health != null
       ? `Deploy health ${r.health.toFixed(0)}%`
-      : "Unscored: no running deploys have scored it yet, so search sorts it below every listing at 70% or more",
+      : `Unscored: no deploy of the last ${SCORE_WINDOW_DAYS} days counts toward a score yet, so search sorts it below every listing at ${HEALTH_FLOOR}% or more`,
     r.supportHealth != null
       ? `support health ${r.supportHealth.toFixed(0)}%${bonus ? "" : ` — under ${SUPPORT_BONUS_THRESHOLD}%, no +10% bonus`}`
       : "no support threads",

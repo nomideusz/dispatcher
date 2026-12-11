@@ -17,6 +17,7 @@ import {
   type HealthRead,
   healthMoves,
   isFast,
+  SCORE_WINDOW_DAYS,
   SCORED_DEPLOYS,
   type SearchStake,
   SLOW_FILL_DAYS,
@@ -192,12 +193,12 @@ export function HealthDetail({
 
       <div className={cn(DOCKET, "grid-cols-2 lg:grid-cols-4")}>
         <DocketCell small label="Health" value={read ? `${read.now.toFixed(0)}%` : "—"}>
-          {read && (fast ? <p>{plural(badOf25(read.now), "deploy")} of {SCORED_DEPLOYS} down</p> : <p>fewer than {SCORED_DEPLOYS} likely scored</p>)}
+          {read && (fast ? <p>{plural(badOf25(read.now), "deploy")} of {SCORED_DEPLOYS} down</p> : <p>fewer than {SCORED_DEPLOYS} scored</p>)}
           {read?.change != null && <p><Fig>{signed(read.change)}</Fig> over {WATCH_DAYS} days</p>}
         </DocketCell>
         <DocketCell small label={`To ${SCORED_DEPLOYS}`} value={read?.fillDays == null ? "—" : fmtFill(read.fillDays)}>
           {read?.fillDays != null && (
-            <p>{fast ? "new deploys set the score; a fix shows in days" : "the instances already running set the score"}</p>
+            <p>{fast ? "new deploys set the score; a fix shows in days" : `only the deploys of the last ${SCORE_WINDOW_DAYS} days count`}</p>
           )}
           {read?.newProjects != null && <p><Fig>{fmtNum(read.newProjects)}</Fig> new, <Fig>{fmtNum(read.redeploys ?? 0)}</Fig> redeploys in {WATCH_DAYS} days</p>}
         </DocketCell>
@@ -295,7 +296,8 @@ export function HealthDetail({
                 ) : (
                   <>
                     <Fig>{fmtNum(moves.length)}</Fig> {moves.length === 1 ? "change" : "changes"}, <Fig>{fmtNum(withNew)}</Fig> in the same hour as a
-                    new project. A move with no new project is an instance already running changing state, which no push reaches.
+                    new project. A move with no new project is a deploy already in the score changing state, or one leaving it at{" "}
+                    {SCORE_WINDOW_DAYS} days old, which the last column marks. No push reaches either.
                   </>
                 )}
               </p>
@@ -326,8 +328,12 @@ export function HealthDetail({
 
 function moveReading(m: HealthMove) {
   if (m.newProjects > 0) return `${plural(m.newProjects, "new project")} that hour`;
-  if (m.lostActive > 0) return `${plural(m.lostActive, "project")} stopped or removed`;
-  return "no project change";
+  // Either takes a deploy out of the score with none changing state.
+  const left = [
+    m.lostActive > 0 && `${plural(m.lostActive, "project")} stopped or removed`,
+    m.aged && `a deploy turned ${SCORE_WINDOW_DAYS} days old and left the score`,
+  ].filter(Boolean);
+  return left.length ? left.join(" · ") : "no project change";
 }
 
 function MovesTable({ moves }: { moves: HealthMove[] }) {
@@ -351,7 +357,7 @@ function MovesTable({ moves }: { moves: HealthMove[] }) {
               {m.from.toFixed(0)} → {m.to.toFixed(0)}
             </TableCell>
             <TableCell numeric>{signed(m.to - m.from)}</TableCell>
-            <TableCell className={cn("text-xs", m.newProjects === 0 && "text-muted-foreground")}>{moveReading(m)}</TableCell>
+            <TableCell className={cn("text-xs", m.newProjects === 0 && !m.aged && "text-muted-foreground")}>{moveReading(m)}</TableCell>
           </TableRow>
         ))}
       </TableBody>

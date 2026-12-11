@@ -170,3 +170,33 @@ func TestTemplateProjectPointsSkipsImportedRowsAndOtherTemplates(t *testing.T) {
 		t.Fatal("empty window should have no change")
 	}
 }
+
+func TestTemplateProjectPointsMarkSamplesAScoreWindowAfterAProject(t *testing.T) {
+	db, err := gorm.Open(duckdb.Open(filepath.Join(t.TempDir(), "projects.duckdb")), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&TemplateSnapshot{}); err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Date(2026, time.December, 2, 12, 0, 0, 0, time.UTC)
+	at := func(h int) time.Time { return t0.Add(time.Duration(h) * time.Hour) }
+	rows := []TemplateSnapshot{
+		{SampledAt: at(-745), TemplateID: "a", Status: "PUBLISHED", Projects: 1},
+		{SampledAt: at(-744), TemplateID: "a", Status: "PUBLISHED", Projects: 2}, // a project arrives
+		{SampledAt: at(-1), TemplateID: "a", Status: "PUBLISHED", Projects: 2},   // 743 hours on
+		{SampledAt: at(0), TemplateID: "a", Status: "PUBLISHED", Projects: 2},    // 744: its deploy is 31 days old
+		{SampledAt: at(1), TemplateID: "a", Status: "PUBLISHED", Projects: 2},    // 745: or the score refreshed an hour later
+		{SampledAt: at(2), TemplateID: "a", Status: "PUBLISHED", Projects: 2},    // 746
+	}
+	if err := gorm.G[TemplateSnapshot](db).CreateInBatches(t.Context(), &rows, 100); err != nil {
+		t.Fatal(err)
+	}
+	points, err := templateProjectPoints(t.Context(), db, "a", at(-4))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(points) != 4 || points[0].Aged || !points[1].Aged || !points[2].Aged || points[3].Aged {
+		t.Fatalf("points = %+v", points)
+	}
+}

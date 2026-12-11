@@ -10,9 +10,10 @@ import (
 )
 
 // TemplateFix is the day a health fix for a template was pushed, set by
-// hand. Health scores the deploys already running, so it lags a fix until
-// deployers take the update or new deploys land; the routine check reads
-// this to stop naming a template that is already fixed.
+// hand. Health reads the state of deploys made in the last 31 days and a
+// push doesn't redeploy them, so it lags a fix until deployers take the
+// update or new deploys land; the routine check reads this to stop naming a
+// template that is already fixed.
 //
 // FixedAt is the moment it went out, when known: a fix recorded on its own
 // day takes the time it was recorded, and a timestamp gives it exactly. The

@@ -3,7 +3,7 @@ import { detailLink, fmtFill, Spark } from "~/components/health-watch";
 import { Table, TableBody, TableCell, TableHeader, TableHead, TableRow, TableRowHead, useSort } from "~/components/ui/table";
 import { earned30, HEALTH_FLOOR } from "~/lib/catalog";
 import { fmtDay, fmtNum, fmtUsd, shortNames } from "~/lib/format";
-import { badOf25, fastState, sleepNote, trialNote, type HealthRead, SCORED_DEPLOYS, SLOW_FILL_DAYS, type SearchStake, WATCH_DAYS } from "~/lib/health";
+import { badOf25, fastState, sleepNote, type HealthRead, SCORED_DEPLOYS, SLOW_FILL_DAYS, type SearchStake, WATCH_DAYS, windowNote } from "~/lib/health";
 import { cn } from "~/lib/utils";
 import type { TimelineTemplate } from "~/queries/analytics";
 
@@ -13,7 +13,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${fmtNum(n)} ${n =
 
 /** What the counts say about a fast template short of 100. */
 function reading(row: FixableRow) {
-  return readingOf(row) + trialNote(row.r) + sleepNote(row.r);
+  return readingOf(row) + windowNote(row.r) + sleepNote(row.r);
 }
 
 function readingOf({ r }: FixableRow) {
@@ -23,8 +23,8 @@ function readingOf({ r }: FixableRow) {
   switch (fastState(r)) {
     case "falling":
       return `Lost ${Math.abs(r.changeWithNew).toFixed(0)} points in the hours new projects landed (${plural(n, "new project")} in ${WATCH_DAYS} days): new deploys are failing, canary one${fix}`;
-    case "runningDown":
-      return `Lost ${Math.abs(r.changeWithout).toFixed(0)} points in hours with no new project: instances already running went down, not the new deploys. ${fmtNum(bad)} of ${SCORED_DEPLOYS} down; if new deploys keep coming up healthy they push the misses out within about ${fmtFill(r.fillDays!)}${fix}`;
+    case "scoredDown":
+      return `Lost ${Math.abs(r.changeWithout).toFixed(0)} points in hours with no new project: deploys already in the score went down or left it, not the new deploys. ${fmtNum(bad)} of ${SCORED_DEPLOYS} down; if new deploys keep coming up healthy they push the misses out within about ${fmtFill(r.fillDays!)}${fix}`;
     case "turnedOver":
       return `${plural(n, "new project")} replaced the whole scored set and ${fmtNum(bad)} of the newest ${SCORED_DEPLOYS} are down: about 1 new deploy in ${fmtNum(Math.round(SCORED_DEPLOYS / bad))} fails now${fix}`;
     default:
@@ -72,7 +72,7 @@ export function FixableTable({ rows: input }: { rows: FixableRow[] }) {
           </TableHead>
           {head("newProjects", "New", { numeric: true, hint: `Projects made from it in the last ${WATCH_DAYS} days` })}
           {head("fill", `To ${SCORED_DEPLOYS}`, { numeric: true, hint: `Days to collect ${SCORED_DEPLOYS} new projects at this pace: about how long a bad deploy stays in the score` })}
-          {head("search", "Search", { numeric: true, hint: "Its best position in the latest search run, and for what. Exactly 100 is the top band; 70 to 99 rank as one" })}
+          {head("search", "Search", { numeric: true, hint: `Its best position in the latest search run, and for what. Exactly 100 is the top band; ${HEALTH_FLOOR} to 99 rank as one` })}
           {head("earned", "Earned 30d", { numeric: true })}
           <TableHead>Reading</TableHead>
         </TableRow>

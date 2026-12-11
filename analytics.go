@@ -312,6 +312,11 @@ type projectPoint struct {
 	// deployers redeploying (a push to the template's repo does that). Nil on
 	// samples without metrics.
 	Deployments *int64 `json:"deployments"`
+	// Deployments90 is templateMetrics.deploymentsLast90Days, Railway's own
+	// count of deploys made in the 90 days before the sample. Total minus this
+	// is how many deploys have aged past 90 days. Nil on samples without
+	// metrics.
+	Deployments90 *int64 `json:"deployments90"`
 }
 
 // projectChanges compares the newest sample in the window with the oldest,
@@ -356,7 +361,7 @@ func templateProjectPoints(ctx context.Context, db *gorm.DB, templateID string, 
 	err := db.WithContext(ctx).Raw(`
 		SELECT sampled_at, projects, recent_projects, active_projects, active_deployments AS running,
 		       template_health AS health, COALESCE(total_payout, 0) AS kickback,
-		       total_deployments AS deployments
+		       total_deployments AS deployments, deployments_last90_days AS deployments90
 		FROM template_snapshots
 		WHERE template_id = ? AND sampled_at >= ? AND status = 'PUBLISHED'
 		ORDER BY sampled_at`, templateID, since).Scan(&points).Error

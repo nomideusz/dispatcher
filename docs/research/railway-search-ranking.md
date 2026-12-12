@@ -4,7 +4,7 @@ Research of 8 November 2026. It covers what Railway's marketplace search matches
 
 **Two corrections of 11 December.**
 
-- **The third sort key is active projects.** Earlier versions of this doc called it "running deploys". It is the listing's active projects count: the search node's `deploymentCount` equals the public `activeProjects` (checked on "obsidian": 14 and 14, while the creator's metrics page showed 21 running instances). Deploys, running instances and active projects are three different counts. Where a single template is quoted below with "N running", the figure was copied from either count at the time and hasn't been re-derived.
+- **The third sort key is active projects.** Earlier versions of this doc called it "running deploys". It is the listing's active projects count: the search node's `deploymentCount` equals the public `activeProjects` (checked on "obsidian": 14 and 14, while the creator's metrics page showed 21 running instances). Deploys, running instances and active projects are three different counts. The single-template figures below were re-checked against the hourly samples on 12 December and now name their count: all but one were active projects, and every rival's figure is, because a rival's running instances aren't visible to us.
 - **Health counts recent deploys, not running instances.** It covers the deploys made from a template in the last 31 days, the latest 25 at most, and reads each one's state now. See "Health is a live score" under the health band.
 
 ## The short version
@@ -172,7 +172,7 @@ These figures cover keywords with demand where one of ours appears.
 
 We simulated each fix with the rule: tier, then band, then active projects, against the current rivals. Estimated extra recent projects (per 90 days) use the position curve. Rows from tiers 0–1 are reliable. Tier-2 rows are marked †.
 
-| Keyword | Demand | Ours now | Health → 100 gives | Template, health, running |
+| Keyword | Demand | Ours now | Health → 100 gives | Template, health, active projects |
 |---|---|---|---|---|
 | ssh † | 5,277 | #10 | #1, +1,360 | Linux Terminal, 96, 130 |
 | hermes | 6,522 | #29 | #8, +386 | Hermes Agent Dashboard, 80, 3 |
@@ -183,7 +183,7 @@ We simulated each fix with the rule: tier, then band, then active projects, agai
 | evolution | 2,062 | #21 | #5, +156 | Evolution API with n8n, 96, 27 |
 | wordpress pro / wordpress | 415 / 622 | #2 / #9 | #1 / #4 | WordPress, unscored, 0 |
 | postiz | 241 | #4 | #1, +50 | Postiz, 92, 5 |
-| paperclip, ollama, searxng search, typebot, metabase, open webui litellm | 120–200 each | #2–#7 | #1–#2, +15–48 each | all unscored, 0 running |
+| paperclip, ollama, searxng search, typebot, metabase, open webui litellm | 120–200 each | #2–#7 | #1–#2, +15–48 each | all unscored, 0 active projects |
 | minecraft java | 148 | #4 | #1, +31 | Minecraft Server, **0**, 2 |
 | chromium | 140 | #3 | #1, +27 | Chromium, **55**, 36 |
 | twenty crm | 265 | #5 | #2, +26 | Twenty CRM, 88, 4 |
@@ -191,7 +191,7 @@ We simulated each fix with the rule: tier, then band, then active projects, agai
 
 Over all keywords, the tier 0–1 health fixes sum to about **1,800 projects per 90 days**, or about 3,700 with the tier-2 rows. Keywords that share results are counted once per template.
 
-Size doesn't stop a template reaching exactly 100. The score covers at most the 25 most recent deploys, and only those made in the last 31 days: over 14 days Edge (578 running) and Linux Terminal (146) only took multiples of 4, while templates with fewer recent deploys take other fractions (Chromium 55, 58, 64). One broken deploy among the latest 25 costs 4 points until 25 newer ones replace it or it turns 31 days old, so a busy template can return to 100 within days and lose it again just as fast (Linux Terminal: 60 for weeks before its 30 Oct switch to a prebuilt image, 100 on 7 Nov, 96 from a deploy burst on 8 Nov). For ours with no deploy in the last 31 days, the first healthy one from someone else is the whole gap.
+Size doesn't stop a template reaching exactly 100. The score covers at most the 25 most recent deploys, and only those made in the last 31 days: over 14 days Edge (578 running instances) and Linux Terminal (146) only took multiples of 4, while templates with fewer recent deploys take other fractions (Chromium 55, 58, 64). One broken deploy among the latest 25 costs 4 points until 25 newer ones replace it or it turns 31 days old, so a busy template can return to 100 within days and lose it again just as fast (Linux Terminal: 60 for weeks before its 30 Oct switch to a prebuilt image, 100 on 7 Nov, 96 from a deploy burst on 8 Nov). For ours with no deploy in the last 31 days, the first healthy one from someone else is the whole gap.
 
 ### Renames mostly don't pay
 
@@ -235,7 +235,7 @@ We published four templates on free slugs and edited three descriptions to test 
 
 | Change | Query | Result | Rule it tests |
 |---|---|---|---|
-| "Linux" (`linux`), published 8 Nov ~14:05 UTC | linux | #1 while unscored with 0 running, above Linux Terminal and four Linux Desktops at 96 | tier 0 beats tier 1 whatever the health band |
+| "Linux" (`linux`), published 8 Nov ~14:05 UTC | linux | #1 while unscored with 0 active projects, above Linux Terminal and four Linux Desktops at 96 | tier 0 beats tier 1 whatever the health band |
 | | linux ssh | #3, below `kali-linux-ssh` (25) and `arch-linux-ssh` (17) | tier beats health even under 70 |
 | "Fedora" (`fedora-linux`), 8 Nov ~15:00 | fedora | #1 while unscored, above the exact-slug `fedora` at 33 | inside tier 0, unscored ranks above under 70 |
 | "Linux Mint" (`linux-mint`), 9 Nov ~02:25 | linux mint, mint desktop | #1 | exact name is tier 0 |
@@ -253,18 +253,18 @@ What these add:
 
 - **Indexing takes minutes.** "Linux" ranked within about 5 minutes of publishing, and edited descriptions were searchable by the next hourly probe.
 - **Words of a multi-word query may come from different fields.** "linux server" returns "Linux" as its only result: "linux" is in the name and "server" only in the description.
-- **An unscored template can hold #1 when its tier has no scored rival.** "Linux" and "Fedora" did, at 0 running. Playbook step 6 matters only when a 70–99 rival shares the tier.
+- **An unscored template can hold #1 when its tier has no scored rival.** "Linux" and "Fedora" did, at 0 active projects. Playbook step 6 matters only when a 70–99 rival shares the tier.
 - **The "mint" result doesn't move the 70 cutoff.** thirdweb's name has "Minting" and its description starts with "Mint", so this is a loose-tier comparison where the band rule explains only 72–78% of pairs.
 - **We missed the playbook's first step once, then fixed it.** `mint` was free on 9 Nov, but we first published as `linux-mint`. Named "Linux Mint", a `mint` slug is tier 0 for both "mint" and "linux mint", so we republished it as `mint` and deleted `linux-mint` while it had 0 deploys.
-- **Two of ours are under 70.** Linux Desktop (Ubuntu XFCE) is at 54 with 30 running, and Linux Desktop KDE moved from 33 to 50. Neither was on the rescue list above. Fedora KDE was OOM-killed four times while idle at 512 MB during testing, which is the likely cause for KDE.
+- **Two of ours are under 70.** Linux Desktop (Ubuntu XFCE) is at 54 with 30 active projects, and Linux Desktop KDE moved from 33 to 50. Neither was on the rescue list above. Fedora KDE was OOM-killed four times while idle at 512 MB during testing, which is the likely cause for KDE.
 
 - **Many generic slugs are free.** A scan of all 728 Dispatcher keywords on 9 Nov found a free exact slug for 76 of the top 221 by demand, including `ssh`, `terminal`, `shell`, `web-terminal`, `desktop`, `vps` and `file-browser` (a rescan of the top 300 that afternoon found 104). Claiming one only pays if the template's name can carry the word. Demand here is deploys of what a keyword returns, so `cursor` and `router` look big only because of templates further down their results.
 
-- **Under 70 costs more than the tier.** Our "Claude Code" (exact name and slug `claude-code`, tier 0) sits at health 50 with 5 running. It ranks #22 for "claude code", below tier-1 and tier-2 templates at 80–100 and some unscored ones, and #13 for "claude". Debian at 0 sits at #18 for "linux terminal". The opposite case also holds: `kali-linux-ssh` (25, name has both words) beats our unscored "Linux" (only "ssh" in the description) for "linux ssh". So under 70 is a penalty of a tier or two, not a fixed floor below every healthy template.
+- **Under 70 costs more than the tier.** Our "Claude Code" (exact name and slug `claude-code`, tier 0) sits at health 50 with 5 active projects. It ranks #22 for "claude code", below tier-1 and tier-2 templates at 80–100 and some unscored ones, and #13 for "claude". Debian at 0 sits at #18 for "linux terminal". The opposite case also holds: `kali-linux-ssh` (25, name has both words) beats our unscored "Linux" (only "ssh" in the description) for "linux ssh". So under 70 is a penalty of a tier or two, not a fixed floor below every healthy template.
 - **An exact slug wins #1 only where the tier is empty or weak.** As of 9 Nov:
   - `router`, `claude` and `evolution` were free, with no exact-name template, so an unscored newcomer would be #1. We took `router` for LiteLLM the same day (see the experiments table).
-  - `hermes` was taken, and its tier 0 already held three templates: "Hermes" at 100 (16 running), Hermes Agent at 88 (239) and "Hermes" at 76 (1,403).
-  - "evolution api", the query people type, has six exact-name templates led by one at 100 with 5,426 running. `evolution` would win only the bare word.
+  - `hermes` was taken, and its tier 0 already held three templates: "Hermes" at 100 (16 active projects), Hermes Agent at 88 (239) and "Hermes" at 76 (1,403).
+  - "evolution api", the query people type, has six exact-name templates led by one at 100 with 5,426 active projects. `evolution` would win only the bare word.
 
 - **Our own deploy doesn't start a score.** On 8 Nov 06:05–06:07 UTC we deployed `searxng-search`, `umami-web-analytics` and `wordpress-pro` from their published codes and held them, all passing. Through the last probe at 9 Nov 10:44 UTC (21 readings, 29 hours) all three stayed unscored with 0 active projects, and their ranks didn't move ("wordpress" #9, "wordpress pro" #2, "searxng" #2, "searxng search" #3, "umami" #7). Railway's project counts leave out the creator's own deploys, and a score doesn't start from them. On a template that already has a score they do count while they run (measured 11 Dec on two of our templates). The canaries were deleted on 9 Nov.
 
@@ -278,7 +278,7 @@ Still running:
 - **Ranking order** comes from one day's snapshot, so the rule describes the current ranker. It explains tiers 0–1 almost fully and tiers 2–5 only loosely.
 - **Causal evidence** comes only from the 11-day panel (84 series), the Twenty rename and the LibreOffice rename. Everything else is cross-sectional.
 - **Demand** counts the recent projects of what a keyword returns, not searches. Results for "word" were WordPress projects, for example.
-- **Simulated gains** assume rivals stand still and that our running count stays the same.
+- **Simulated gains** assume rivals stand still and that our active projects stay the same.
 - **The fallback rule** for multi-word queries is still unknown.
 
 ## Reproducing

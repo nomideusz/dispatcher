@@ -47,7 +47,10 @@ type HealthDropNotificationData struct {
 }
 
 type WeeklyTemplateSummary struct {
-	Name           string   `json:"name"`
+	Name string `json:"name"`
+	// NetNewProjects is the week's change in Railway's Projects count:
+	// projects other users made, less any Railway took out. Not Deployments,
+	// which also count redeploys and our own test deploys.
 	NetNewProjects int64    `json:"netNewProjects"`
 	PayoutDelta    float64  `json:"payoutDelta"`
 	PayoutDeltaUSD string   `json:"payoutDeltaUSD"`
@@ -438,6 +441,9 @@ func healthDropEvent(current TemplateSnapshot, previous float64) NotificationEve
 func aggregateWeeklySnapshots(snapshots []TemplateSnapshot, from, to time.Time) (WeeklySummaryNotificationData, bool) {
 	byTemplate := map[string][]TemplateSnapshot{}
 	for _, snapshot := range snapshots {
+		// A row counts only when templateMetrics really came back for it, and
+		// total_deployments is what marks that: the boot backfill copies paid-out
+		// money into total_earnings on the rows where it didn't (db.go).
 		if snapshot.SampledAt.After(to) || snapshot.TotalDeployments == nil || snapshot.TotalEarnings == nil {
 			continue
 		}
@@ -480,7 +486,7 @@ func aggregateWeeklySnapshots(snapshots []TemplateSnapshot, from, to time.Time) 
 		health := cloneFloat64(current.TemplateHealth)
 		templateSummary := WeeklyTemplateSummary{
 			Name:           current.Name,
-			NetNewProjects: *current.TotalDeployments - *baseline.TotalDeployments,
+			NetNewProjects: current.Projects - baseline.Projects,
 			PayoutDelta:    *current.TotalEarnings - *baseline.TotalEarnings,
 			Health:         health,
 		}

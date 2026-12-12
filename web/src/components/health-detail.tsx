@@ -200,7 +200,7 @@ export function HealthDetail({
           {read?.fillDays != null && (
             <p>{fast ? "new deploys set the score; a fix shows in days" : `only the deploys of the last ${SCORE_WINDOW_DAYS} days count`}</p>
           )}
-          {read?.newProjects != null && <p><Fig>{fmtNum(read.newProjects)}</Fig> new, <Fig>{fmtNum(read.redeploys ?? 0)}</Fig> redeploys in {WATCH_DAYS} days</p>}
+          {read?.newProjects != null && <p><Fig>{fmtNum(read.newProjects)}</Fig> new projects, <Fig>{fmtNum(read.redeploys ?? 0)}</Fig> redeploys in {WATCH_DAYS} days</p>}
         </DocketCell>
         <DocketCell small label="Fix and upgrade" value={selected.fixedOn ? fmtDay(selected.fixedOn) : "—"}>
           <p>
@@ -372,7 +372,7 @@ function StakeTable({ stake }: { stake: SearchStake }) {
         <TableRow>
           <TableHead>Keyword</TableHead>
           <TableHead numeric>Position</TableHead>
-          <TableHead numeric hint="Projects deployed in 90 days from every template the search returns">
+          <TableHead numeric hint="Recent projects (made in the last 90 days) of every template the search returns">
             Demand
           </TableHead>
         </TableRow>

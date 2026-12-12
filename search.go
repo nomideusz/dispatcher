@@ -19,8 +19,8 @@ import (
 // its app keywords from.
 const searchFetchSpec = "40 6 * * *"
 
-// marketKeywords is how many of the most deployed marketplace apps are
-// searched for besides our own: where the demand is, and who ranks there.
+// marketKeywords is how many of the marketplace apps with the most recent
+// projects are searched for besides our own: where the demand is, and who ranks there.
 const marketKeywords = 150
 
 // SearchRank is one result of one marketplace search, appended on every
@@ -93,9 +93,9 @@ func brandAfterBar(name string) string {
 
 // searchKeywords lists what to search, each with the first source that
 // asked for it: our templates (name, code, brand), then manual, then the
-// most deployed apps on the market that aren't skipped. A template's own name
-// is searched anyway, so one also added by hand counts as ours and has
-// nothing to stop tracking.
+// market's apps with the most recent projects that aren't skipped. A
+// template's own name is searched anyway, so one also added by hand counts
+// as ours and has nothing to stop tracking.
 func searchKeywords(ctx context.Context, db *gorm.DB) (map[string]string, error) {
 	out := map[string]string{}
 	add := func(q, source string) {
@@ -133,7 +133,7 @@ func searchKeywords(ctx context.Context, db *gorm.DB) (map[string]string, error)
 		skip[k] = true
 	}
 	n := 0
-	for _, g := range groupMarket(rows, nil) { // most deployed first
+	for _, g := range groupMarket(rows, nil) { // most recent projects first
 		if n == marketKeywords {
 			break
 		}
@@ -222,7 +222,7 @@ type searchKeywordRow struct {
 	Source string `json:"source"`
 	// Category is Railway's category of the first result.
 	Category string `json:"category"`
-	// Demand is the 90-day projects of every template the search returns:
+	// Demand is the recent projects of every template the search returns:
 	// what people deploy among the things this keyword finds.
 	Demand  int64 `json:"demand"`
 	Results int   `json:"results"`

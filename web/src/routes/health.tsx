@@ -86,7 +86,7 @@ export default function Health() {
               <p>the top band in search</p>
             </DocketCell>
             <DocketCell label="Still fixable" value={fmtNum(fixable.length)}>
-              <p>short of 100, {SCORED_DEPLOYS} new deploys within {SLOW_FILL_DAYS} days</p>
+              <p>short of 100, {SCORED_DEPLOYS} new projects within {SLOW_FILL_DAYS} days</p>
               <p>a fix shows in days</p>
             </DocketCell>
             <DocketCell label={`Under ${HEALTH_FLOOR}%`} value={fmtNum(low.length)}>
@@ -118,7 +118,7 @@ export default function Health() {
           <Section
             id="fixable"
             title="Still fixable"
-            text={`Short of 100 while ${SCORED_DEPLOYS} new projects still arrive within ${SLOW_FILL_DAYS} days. New deploys set these scores, so newer ones push a bad one out and a fix shows within days. Let one slip and the lost rank slows deploys until fewer than ${SCORED_DEPLOYS} land in ${SCORE_WINDOW_DAYS} days: then each one weighs more and a bad one stays in the score for all ${SCORE_WINDOW_DAYS}.`}
+            text={`Short of 100 while ${SCORED_DEPLOYS} new projects still arrive within ${SLOW_FILL_DAYS} days. New deploys set these scores, so newer ones push a bad one out and a fix shows within days. Let one slip and the lost rank slows new projects until fewer than ${SCORED_DEPLOYS} arrive in ${SCORE_WINDOW_DAYS} days: then each one weighs more and a bad one stays in the score for all ${SCORE_WINDOW_DAYS}.`}
           >
             <FixableTable rows={fixable} />
           </Section>
@@ -129,7 +129,7 @@ export default function Health() {
             text={`Under ${HEALTH_FLOOR}%, or ${HEALTH_FALL} points down in ${WATCH_DAYS} days, with the most money at stake first. ${
               slowWatched.length
                 ? `${slowWatched.length} of ${watched.length} take over ${SLOW_FILL_DAYS} days to get ${SCORED_DEPLOYS} new projects, so the score counts only their deploys of the last ${SCORE_WINDOW_DAYS} days, however many instances run. A push doesn't redeploy those: a failing one leaves the score ${SCORE_WINDOW_DAYS} days after it was made, and healthy new deploys raise it sooner.`
-                : "Judge a fix by the deploys since, not by the calendar."
+                : "Judge a fix by the new projects since, not by the calendar."
             }`}
           >
             <HealthWatch templates={data.templates} series={series.data} />

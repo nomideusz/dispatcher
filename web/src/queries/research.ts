@@ -69,8 +69,9 @@ export interface Creator {
   watched: boolean;
   note: string;
   listings: number;
+  /** Active projects, over all listings. */
   active: number;
-  /** Projects in the last 90 days, over all listings. */
+  /** Recent projects (made in the last 90 days), over all listings. */
   recent: number;
   projects: number;
   firstAt: string;
@@ -83,7 +84,7 @@ export interface Creator {
   low: number;
   /** Listings named for the app alone: no tagline, version or "by". */
   plain: number;
-  /** Listings with any project in the last 90 days. */
+  /** Listings with a recent project (made in the last 90 days). */
   pulling: number;
   verified: number;
   /** Tracked keywords where a listing is #1, or in the first four. */

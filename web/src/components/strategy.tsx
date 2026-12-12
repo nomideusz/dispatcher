@@ -148,7 +148,7 @@ export function buildStrategy(data: TimelineResponse, payers: PayerChain[] | nul
   };
 
   // Week by week from the Monday of the week tracking began. A week still under
-  // way has no deploy bars, nor has the one tracking began partway through: a
+  // way has no new-project bars, nor has the one tracking began partway through: a
   // part-week reads as a collapse. Edge's surge is left out, as in running.
   const start = utc(data.trackedSince.slice(0, 10));
   const monday = start - ((new Date(start).getUTCDay() + 6) % 7) * DAY;
@@ -157,18 +157,18 @@ export function buildStrategy(data: TimelineResponse, payers: PayerChain[] | nul
     const from = iso(w);
     const end = iso(Math.min(w + 6 * DAY, utc(today)));
     const whole = iso(w + 6 * DAY) < today && w >= start;
-    let deploysPaid = 0;
-    let deploysUnpaid = 0;
+    let projectsPaid = 0;
+    let projectsUnpaid = 0;
     for (const t of templates) {
       if (t.code === EDGE_CODE) continue;
       const n = t.activity.reduce((s, a) => (a.date >= from && a.date <= end ? s + a.newProjects : s), 0);
-      if (t.lifetimeCents > 0) deploysPaid += n;
-      else deploysUnpaid += n;
+      if (t.lifetimeCents > 0) projectsPaid += n;
+      else projectsUnpaid += n;
     }
     weeks.push({
       week: from,
-      deploysPaid: whole ? deploysPaid : null,
-      deploysUnpaid: whole ? deploysUnpaid : null,
+      projectsPaid: whole ? projectsPaid : null,
+      projectsUnpaid: whole ? projectsUnpaid : null,
       ...snapshot(end),
     });
   }
@@ -214,7 +214,7 @@ export function tiersOf(templates: TimelineTemplate[], nowMs: number) {
     { label: "Earning under $5", hint: "in the last 30 days", has: (t) => earned30(t) > 0 && earned30(t) < 5 },
     {
       label: "In use, not paying",
-      hint: "services running or a project active, nothing earned in 30 days",
+      hint: "an instance running or a project active, nothing earned in 30 days",
       has: (t) => earned30(t) === 0 && usedNow(t),
     },
     {
@@ -306,13 +306,13 @@ export function StrategyDocket({ data, model }: { data: TimelineResponse; model:
 }
 
 /** Is publishing paying: the month's kickback by publishing month, then the
- * catalog, its deploys, its use and its payers, week by week. */
+ * catalog, its new projects, its use and its payers, week by week. */
 export function Trend({ data, model }: { data: TimelineResponse; model: StrategyModel }) {
   const { batches, weeks, monthAgo, now } = model;
   const { templates } = data;
   const name = shortNames(templates.map((t) => t.name));
   const last = weeks[weeks.length - 1];
-  const lastWholeWeek = [...weeks].reverse().find((w) => w.deploysPaid != null);
+  const lastWholeWeek = [...weeks].reverse().find((w) => w.projectsPaid != null);
   const longGaps = data.gaps.filter((g) => Date.parse(g.to) - Date.parse(g.from) >= NOTABLE_GAP);
   const edge = templates.find((t) => t.code === EDGE_CODE);
   const axis = { dataKey: "week", ...tick, tickMargin: 6, minTickGap: 36, tickFormatter: fmtDay };
@@ -395,10 +395,10 @@ export function Trend({ data, model }: { data: TimelineResponse; model: Strategy
         </Panel>
 
         <Panel
-          title="Deploys a week"
+          title="New projects a week"
           keyItems={[
-            { label: "On templates that have paid", color: "var(--chart-1)", value: fmtNum(lastWholeWeek?.deploysPaid ?? 0) },
-            { label: "Never paid", color: "var(--chart-other)", value: fmtNum(lastWholeWeek?.deploysUnpaid ?? 0) },
+            { label: "On templates that have paid", color: "var(--chart-1)", value: fmtNum(lastWholeWeek?.projectsPaid ?? 0) },
+            { label: "Never paid", color: "var(--chart-other)", value: fmtNum(lastWholeWeek?.projectsUnpaid ?? 0) },
           ]}
         >
           <BarChart {...sync} aria-label="New projects per week, on templates that have and have not paid">
@@ -406,8 +406,8 @@ export function Trend({ data, model }: { data: TimelineResponse; model: Strategy
             <XAxis {...axis} />
             <YAxis width={36} {...tick} tickCount={3} allowDecimals={false} />
             <Tooltip isAnimationActive={false} cursor={cursor} content={(p) => <Tip {...p} title={weekTitle} format={fmtNum} />} />
-            <Bar name="Have paid" dataKey="deploysPaid" stackId="d" fill="var(--chart-1)" isAnimationActive={false} />
-            <Bar name="Never paid" dataKey="deploysUnpaid" stackId="d" fill="var(--chart-other)" isAnimationActive={false} />
+            <Bar name="Have paid" dataKey="projectsPaid" stackId="d" fill="var(--chart-1)" isAnimationActive={false} />
+            <Bar name="Never paid" dataKey="projectsUnpaid" stackId="d" fill="var(--chart-other)" isAnimationActive={false} />
           </BarChart>
         </Panel>
 
@@ -467,7 +467,7 @@ export function Trend({ data, model }: { data: TimelineResponse; model: Strategy
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Deploys count whole weeks, so the one under way and the one tracking began in are left out, and the key shows the last whole week.
+        New projects count whole weeks, so the one under way and the one tracking began in are left out, and the key shows the last whole week.
         “Have paid” means at any time so far, so a template that paid late counts in its earlier weeks too.
         {last.paying != null && monthAgo.paying != null ? (
           <>
@@ -478,12 +478,12 @@ export function Trend({ data, model }: { data: TimelineResponse; model: Strategy
           " Paying deployers are left out: payouts didn't load."
         )}
         {edge?.running
-          ? ` Deploys and running instances leave out ${name(edge.name)} (${fmtNum(edge.running)} running), whose mid-October surge would flatten every other week; it has earned ${fmtUsd(earned30(edge))} so far.`
+          ? ` New projects and running instances leave out ${name(edge.name)} (${fmtNum(edge.running)} running), whose mid-October surge would flatten every other week; it has earned ${fmtUsd(earned30(edge))} so far.`
           : ""}
         {longGaps.map((g) => (
           <span key={g.from}>
             {" "}
-            Nothing was collected from {fmtDay(g.from.slice(0, 10))} to {fmtDay(g.to.slice(0, 10))}, so those deploys land in the week it resumed.
+            Nothing was collected from {fmtDay(g.from.slice(0, 10))} to {fmtDay(g.to.slice(0, 10))}, so those projects land in the week it resumed.
           </span>
         ))}
       </p>
@@ -494,7 +494,7 @@ export function Trend({ data, model }: { data: TimelineResponse; model: Strategy
 }
 
 /** Everything so far, day by day from the first template: the kickback in
- * all, the catalog that earned it, the projects deployed from it, and what
+ * all, the catalog that earned it, the projects made from it, and what
  * each template has brought on average. Four charts, not one with two
  * scales: dollars and counts don't share an axis. */
 function SinceStart({ data }: { data: TimelineResponse }) {
@@ -572,13 +572,13 @@ function SinceStart({ data }: { data: TimelineResponse }) {
           </LineChart>
         </Panel>
 
-        <Panel title="Projects deployed" figure={fmtNum(projects)} note={delta(last.projects, monthAgo.projects, signedNum)}>
-          <LineChart {...sync} aria-label="Projects deployed from the templates in all, day by day since tracking began">
+        <Panel title="Projects" figure={fmtNum(projects)} note={delta(last.projects, monthAgo.projects, signedNum)}>
+          <LineChart {...sync} aria-label="Projects made from the templates in all, day by day since tracking began">
             <CartesianGrid vertical={false} />
             <XAxis {...axis} />
             <YAxis width={44} {...tick} tickCount={3} allowDecimals={false} />
             <Tooltip isAnimationActive={false} cursor={cursor} content={(p) => <Tip {...p} title={dayTitle} format={fmtNum} />} />
-            <Line name="Projects deployed" type="stepAfter" dataKey="projects" stroke="var(--chart-1)" strokeWidth={2} dot={false} isAnimationActive={false} />
+            <Line name="Projects" type="stepAfter" dataKey="projects" stroke="var(--chart-1)" strokeWidth={2} dot={false} isAnimationActive={false} />
           </LineChart>
         </Panel>
 
@@ -588,7 +588,7 @@ function SinceStart({ data }: { data: TimelineResponse }) {
           note={
             projects > 0 ? (
               <>
-                on average; <Fig>{fmtUsd(kickbackNow / projects)}</Fig> per project deployed
+                on average; <Fig>{fmtUsd(kickbackNow / projects)}</Fig> per project
               </>
             ) : undefined
           }
@@ -847,7 +847,7 @@ export function NotTakenUp({ data }: { data: TimelineResponse }) {
             {head("origin", "Origin", { className: "max-sm:hidden" })}
             {head("services", "Services", { numeric: true, className: "max-sm:hidden" })}
             {head("age", "Days old", { numeric: true })}
-            {head("projects", "Deploys", { numeric: true, hint: "Projects other people ever created from it; none is active now" })}
+            {head("projects", "Projects", { numeric: true, hint: "Projects other people ever made from it; none is active now" })}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -876,8 +876,8 @@ export function NotTakenUp({ data }: { data: TimelineResponse }) {
  * the templates published since tracking began that have lived that whole
  * week. A share, not a mean: a few hits (the Linux desktops) set any mean,
  * and the median is 0 every week. A template sits out a week that touches a
- * collection gap, whose deploys all land on the day collection resumed. */
-export function DeploysByWeek({ data }: { data: TimelineResponse }) {
+ * collection gap, whose projects all land on the day collection resumed. */
+export function NewProjectsByWeek({ data }: { data: TimelineResponse }) {
   const today = utc(data.sampledAt.slice(0, 10));
   const tracked = data.trackedSince.slice(0, 10);
   const gaps = data.gaps
@@ -911,7 +911,7 @@ export function DeploysByWeek({ data }: { data: TimelineResponse }) {
       <Key
         items={[
           {
-            label: `Got a deploy that week (${fmtNum(ts.length)} templates)`,
+            label: `Got a new project that week (${fmtNum(ts.length)} templates)`,
             color: "var(--chart-1)",
             line: true,
             value: (
@@ -939,18 +939,18 @@ export function DeploysByWeek({ data }: { data: TimelineResponse }) {
                 title={(l) => `Week ${l} after publishing`}
                 format={(v) => {
                   const r = p.payload?.[0]?.payload as (typeof rows)[number] | undefined;
-                  return r ? `${pct(v)} of ${fmtNum(r.n)} · ${r.mean.toFixed(1)} deploys each on average` : pct(v);
+                  return r ? `${pct(v)} of ${fmtNum(r.n)} · ${r.mean.toFixed(1)} new projects each on average` : pct(v);
                 }}
               />
             )}
           />
-          <Line name="Got a deploy" type="monotone" dataKey="share" stroke="var(--chart-1)" strokeWidth={2} dot={{ r: 2.5 }} isAnimationActive={false} />
+          <Line name="Got a new project" type="monotone" dataKey="share" stroke="var(--chart-1)" strokeWidth={2} dot={{ r: 2.5 }} isAnimationActive={false} />
         </LineChart>
       </ChartContainer>
       <p className="text-xs text-muted-foreground">
         Share of templates published since tracking began that got at least one new project in each week of their life, Edge left out.
         Each week counts the templates that have lived all of it, and a point stops where fewer than {MIN_WEEK} have.
-        A template sits out a week that touches a collection gap, since the gap&apos;s deploys land on the day collection resumed.
+        A template sits out a week that touches a collection gap, since the gap&apos;s projects land on the day collection resumed.
         A falling line is a launch bump that fades; a flat or rising one means templates keep their pull as they settle in search.
         Means are in the tooltip: a few hits set them, so the share is the line.
       </p>

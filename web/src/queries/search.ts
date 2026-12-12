@@ -9,8 +9,9 @@ export interface SearchResult {
   name: string;
   creator: string;
   ours: boolean;
-  /** Projects deployed from it in the last 90 days, from the market read. */
+  /** Recent projects: made from it in the last 90 days, from the market read. */
   recent: number;
+  /** Active projects. */
   active: number;
 }
 
@@ -21,7 +22,7 @@ export interface SearchKeyword {
   source: "manual" | "ours" | "market";
   /** Railway's category of the first result. */
   category: string;
-  /** 90-day projects of every template the search returns. */
+  /** Recent projects (made in the last 90 days) of every template the search returns. */
   demand: number;
   results: number;
   /** Our best position now; null when none of ours shows. */

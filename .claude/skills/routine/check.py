@@ -16,7 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LAST = os.path.join(HERE, "last.json")
 CTL = os.environ.get("DISPATCHERCTL") or shutil.which("dispatcherctl") or os.path.expanduser("~/go/bin/dispatcherctl")
 HEALTH_FLOOR = 75  # search sorts under 75 below unscored listings (probe log, 3 Dec)
-FIX_TEST_DEPLOYS = 5  # new projects a fix needs before it can be judged (Dispatcher's Health watch uses the same)
+FIX_TEST_PROJECTS = 5  # new projects a fix needs before it can be judged (Dispatcher's Health watch uses the same)
 # Health's pace, as the Health page reads it (web/src/lib/health.ts): the score
 # counts the deploys made in the last 31 days, the latest 25 at most, and reads
 # each one's state now; the instances running don't enter into it (measured
@@ -29,7 +29,7 @@ SCORE_WINDOW_DAYS = 31
 WATCH_DAYS = 14  # the stretch pace and falls are read over
 SLOW_FILL_DAYS = SCORE_WINDOW_DAYS
 HEALTH_FALL = 5  # points lost over the stretch that count as falling
-FEW_DEPLOYS = 2  # new projects in the stretch at or under which a fall is the deploys already in the score
+FEW_PROJECTS = 2  # new projects in the stretch at or under which a fall is the deploys already in the score
 # Short rises in quiet hours over the stretch from which a score reads as an
 # instance asleep on the Free plan and waking when used (web/src/lib/health.ts).
 SLEEP_WAKES = 3
@@ -222,7 +222,7 @@ def figures(timeline, upgrades, search, candidates, verdicts, health=None):
     )
     paces = {t["templateId"]: pace(health, t["templateId"], t.get("health")) for t in ts}
     # Short of 100 while still fast: new deploys set the score, so a fix shows in
-    # days. Let one slip and the lost rank slows deploys until it turns slow.
+    # days. Let one slip and the lost rank slows new projects until it turns slow.
     fixable = sorted(
         (
             t
@@ -346,7 +346,7 @@ def needs_fix(t):
         return True
     slow = t.get("fill") is None or t["fill"] > SLOW_FILL_DAYS
     since = t.get("newSinceFix")
-    if not slow and since is not None and since >= FIX_TEST_DEPLOYS:
+    if not slow and since is not None and since >= FIX_TEST_PROJECTS:
         return True
     floor = t.get("floorAtFix")
     return floor is not None and t["health"] < floor and not since
@@ -365,7 +365,7 @@ def low_note(t):
             # and its score also moves as deploys turn 31 days old and leave it.
             if slow:
                 note += " (slow: verify with a held canary, not the score)"
-            elif since >= FIX_TEST_DEPLOYS:
+            elif since >= FIX_TEST_PROJECTS:
                 note += " (didn't hold)"
             else:
                 note += " (too few to judge)"
@@ -374,7 +374,7 @@ def low_note(t):
             note += (f"  fell under {floor:.0f}% (its low around the fix) with no new projects: "
                      f"deploys made before the fix went down or left the score, look again")
     elif t.get("change") is not None and t["change"] <= -HEALTH_FALL and (
-        (t.get("newProjects") or 0) <= FEW_DEPLOYS or t.get("changeWithout", 0) <= -HEALTH_FALL
+        (t.get("newProjects") or 0) <= FEW_PROJECTS or t.get("changeWithout", 0) <= -HEALTH_FALL
     ):
         note += (f"  fell {-t['change']} ({-t.get('changeWithout', 0)} in hours with no new project): "
                  f"deploys already in the score went down or left it")
@@ -388,7 +388,7 @@ def fixable_fix_note(t):
     since = t.get("newSinceFix")
     note = f"  [fix pushed {t['fixedOn']}"
     if since is not None:
-        note += f", {since} new since: " + ("didn't hold, look again" if since >= FIX_TEST_DEPLOYS and t["health"] < 100
+        note += f", {since} new since: " + ("didn't hold, look again" if since >= FIX_TEST_PROJECTS and t["health"] < 100
                                              else "too few to judge, wait")
     return note + "]"
 
@@ -409,7 +409,7 @@ def show_health(f, last, detail=False):
             print(f"  new since last: {', '.join(new)}")
         if gone:
             print(f"  gone since last (back at 100, or slowed past {SLOW_FILL_DAYS} days): {', '.join(gone)}")
-    print(f"HEALTH: {len(f['low'])} live templates under {HEALTH_FLOOR}%, {f['lowEarning']} of them earning" + delta(
+    print(f"HEALTH: {len(f['low'])} templates with running instances are under {HEALTH_FLOOR}%, {f['lowEarning']} of them earning" + delta(
         {"n": f["lowEarning"]}, last and {"n": last["lowEarning"]}, "n"))
     open_ = [t for t in f["low"] if (t.get("earnedCents") or 0) > 0 and needs_fix(t)]
     # Each name says why, so a fix that went out but didn't hold isn't read as "no fix".
@@ -438,7 +438,7 @@ def show_health(f, last, detail=False):
 
 def show_catalog(f, last):
     added = len(set(f["ids"]) - set(last["ids"])) if last else None
-    print(f"CATALOG: {f['templates']} live" + (f", {added} new since last" if added is not None else "")
+    print(f"CATALOG: {f['templates']} published" + (f", {added} new since last" if added is not None else "")
           + f"; earned 30d ${f['earned30dCents'] / 100:,.2f}" + delta(
         {"c": f["earned30dCents"] // 100}, last and {"c": last["earned30dCents"] // 100}, "c"))
     if f["noKind"]:
@@ -533,7 +533,7 @@ def search_why(search, timeline, n=12):
         else:
             why = f"same tier as the {len(above)} above: health band, then active projects"
         rows.append((k["demand"], f"    {k['query']} #{mine['position']}  demand {k['demand']:,}: ours {TIERS[ours]}, health {band(t)},"
-                     f" {t.get('activeProjects') or 0} active; {why}"))
+                     f" {t.get('activeProjects') or 0} active projects; {why}"))
     rows.sort(key=lambda r: -r[0])
     print(f"  own keywords not at #1 ({len(rows)}), biggest first; tier > health band > active projects:")
     for _, line in rows[:n]:
@@ -543,7 +543,8 @@ def search_why(search, timeline, n=12):
     unscored = [t for t in timeline["templates"] if not t.get("activeProjects") or t.get("health") is None]
     waiting = sum(1 for t in unscored if t.get("activeProjects"))
     print(f"  {len(unscored)} of our {len(timeline['templates'])} templates are unscored: they sort under every 75+ listing"
-          f" in their tier. A score needs an active project made by someone else (ours never count); {waiting} have one and no score yet")
+          f" in their tier. A score starts with a deploy someone else made in the last {SCORE_WINDOW_DAYS} days (ours never start one);"
+          f" {waiting} have an active project and no score yet")
 
 
 def search_detail(search, n=10):
@@ -572,24 +573,24 @@ def candidates_detail(candidates, n=15):
     print(f"CANDIDATES: {len(short)} on the shortlist, market read {candidates['fetchedAt'][:10]}"
           + ("; under 3, so fill it (candidates skill, steps 4-6)" if len(short) < 3 else ""))
     for g in short:
-        print(f"  shortlist: {g['key']}  {g['recent']:,} in 90d" + (f"  ({g['note']})" if g.get("note") else ""))
+        print(f"  shortlist: {g['key']}  {g['recent']:,} recent projects" + (f"  ({g['note']})" if g.get("note") else ""))
     # Same as the page's Market view with its default filters on.
     market = sorted(
         (g for g in groups if not g.get("status") and g["category"] not in PLUMBING and not g["ours"] and not g.get("similar")),
         key=lambda g: -g["recent"],
     )
-    print("  most deployed that we don't publish:")
+    print("  most recent projects (made in the last 90 days) among apps we don't publish:")
     for g in market[:n]:
         l = g.get("leader") or {}
-        print(f"    {g['key']}  {g['category']}  {g['recent']:,} in 90d  {g['rivals']} rivals"
+        print(f"    {g['key']}  {g['category']}  {g['recent']:,} recent  {g['rivals']} rivals"
               f"  leader {l.get('name', '-')} by {l.get('creator') or 'unknown'}, health {l.get('health', '-')}")
     behind = sorted(
         (g for g in groups if g["ours"] and g["ourRecent"] * 2 < g["recent"] + g["similarRecent"]),
         key=lambda g: -(g["recent"] + g["similarRecent"]),
     )
-    print("  ours, but others take most of the deploys (a listing to fix is cheaper than a build):")
+    print("  ours, but others take most of the recent projects (a listing to fix is cheaper than a build):")
     for g in behind[:5]:
-        print(f"    {g['key']}  we get {g['ourRecent']:,} of {g['recent'] + g['similarRecent']:,} in 90d")
+        print(f"    {g['key']}  we get {g['ourRecent']:,} of {g['recent'] + g['similarRecent']:,} recent projects")
     rivals = candidates.get("rivals") or []
     if rivals:
         print("  rivals publishing our apps in the last 14 days (Candidates page, Rivals):")

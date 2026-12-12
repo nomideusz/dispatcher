@@ -115,8 +115,8 @@ func agedSince(since time.Time) time.Time {
 	return since.Add(-(agedToMinutes*time.Minute + 3*time.Hour))
 }
 
-// healthSeriesResponse is every template's health beside its project and
-// deploy counts, one value a day. Health reads the state of deploys already
+// healthSeriesResponse is every template's health beside its Projects and
+// Deployments, one value a day. Health reads the state of deploys already
 // made, so it falls without a new deploy and a fix shows only once new
 // deploys land: the counts beside it say which of the two is happening.
 type healthSeriesResponse struct {
@@ -125,7 +125,7 @@ type healthSeriesResponse struct {
 }
 
 // handleTemplateHealth serves the daily health series for ?days=N (default
-// 30): each day's last scored health, and its last project and deploy counts.
+// 30): each day's last scored health, and its last Projects and Deployments.
 func handleTemplateHealth(db *gorm.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		days := windowDays(r, db, time.Now())

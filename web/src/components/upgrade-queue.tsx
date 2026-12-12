@@ -217,8 +217,8 @@ function TemplateGroup({ group, name, majors, first }: { group: ServiceUpgrade[]
 }
 
 /** The upgrade to do next: the first template behind on its line, its
- * services and versions, and why: what makes it urgent and how many deploys
- * run it, or what it earns. */
+ * services and versions, and why: what makes it urgent and how many
+ * instances run it, or what it earns. */
 function FirstUp({ group, name }: { group: ServiceUpgrade[]; name: string }) {
   const behind = group.filter(MATCHES.behind);
   const u = group[0];

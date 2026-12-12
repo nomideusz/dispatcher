@@ -1036,7 +1036,7 @@ func handleSetTemplateUpgraded(db *gorm.DB) http.HandlerFunc {
 // hole or something our version breaks on, set by hand from the release
 // notes (the routine check reads them; keyword matching can't tell a
 // Redis cluster-bus CVE from one that reaches our single node). Urgent
-// templates lead the queue by running instances: exposure is per deploy,
+// templates lead the queue by running instances: exposure is per instance,
 // earning or not.
 type TemplateUrgent struct {
 	TemplateID string `gorm:"primaryKey" json:"templateId"`

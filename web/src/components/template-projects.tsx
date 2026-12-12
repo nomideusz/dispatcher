@@ -35,7 +35,7 @@ const METRICS: Metric[] = [
   {
     key: "health",
     label: "Health",
-    note: `deploys that came up; the line is ${HEALTH_FLOOR}%`,
+    note: `recent deploys that are up; the line is ${HEALTH_FLOOR}%`,
     fmt: (v) => `${v.toFixed(0)}%`,
     delta: (d) => `${d.toFixed(0)} pts`,
     scale: { top: 100, line: HEALTH_FLOOR },
@@ -43,12 +43,12 @@ const METRICS: Metric[] = [
   { key: "projects", label: "Projects", note: "Railway's count; it dips when Railway takes one out", ...count },
   {
     key: "deployments",
-    label: "Deploys",
+    label: "Deployments",
     note: "every deploy, with redeploys and our canaries; counted about daily",
     ...count,
   },
   { key: "recentProjects", label: "Recent projects", note: "made in the 90 days before each day", ...count },
-  { key: "activeProjects", label: "Active projects", ...count },
+  { key: "activeProjects", label: "Active projects", note: "still up; search sorts by it", ...count },
   { key: "running", label: "Running instances", note: "services up, what earns", ...count },
   {
     key: "kickback",
@@ -84,12 +84,13 @@ function dayTicks(min: number, max: number, want: number) {
 }
 
 /** A template's history as small multiples in the table's column order:
- * health, projects, deploys, active projects, running instances and
- * lifetime kickback. Deploys rising while projects stand still is deployers
- * redeploying what they run. An upright line on every panel marks the day a
- * health fix was pushed: what matters is the deploys to its right, since a
- * fix shows only in those. Each panel has its own scale (projects is close to all-time and
- * would flatten the rest), and the crosshair is synced so they read as one
+ * health, projects, deployments, recent and active projects, running
+ * instances and lifetime kickback. Deployments rising while projects stand
+ * still is deployers redeploying what they run. An upright line on every
+ * panel marks the day a health fix was pushed: what matters is the deploys
+ * to its right, since a fix shows only in those. Each panel has its own
+ * scale (projects is close to all-time and would flatten the rest), and the
+ * crosshair is synced so they read as one
  * moment. The x axis is real time, so a stretch where collection was down
  * shows as wide as it was. Projects is Railway's count, not ours, and not
  * strictly cumulative: a stopped project stays in it, but now and then

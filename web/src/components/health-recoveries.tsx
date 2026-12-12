@@ -16,7 +16,7 @@ type Way = "fix" | "upgrade" | "replaced" | "quiet" | "mixed";
 const REPLACED = 15;
 // At most this many new projects: the failing deploys cleared without new ones.
 const QUIET = 2;
-// At most this many projects running it: the score is a few people's services,
+// At most this many active projects: the score is a few people's deploys,
 // so the way back says more about them than about the template.
 const FEW = 2;
 
@@ -32,8 +32,8 @@ const WAYS: Record<Way, { label: string; text: string }> = {
   fix: { label: "After a fix", text: "a recorded health fix went out during the dip and a deploy came within hours of the return" },
   upgrade: { label: "After an upgrade", text: "an upgrade went out during the dip and a deploy came within hours of the return, with no taken fix" },
   replaced: {
-    label: "New deploys",
-    text: `${REPLACED}+ new projects from the low to the return pushed the failing deploys out of the scored ${SCORED_DEPLOYS}`,
+    label: "New projects",
+    text: `${REPLACED}+ new projects from the low to the return: their deploys pushed the failing ones out of the scored ${SCORED_DEPLOYS}`,
   },
   quiet: {
     label: "On its own",
@@ -111,7 +111,7 @@ export function HealthRecoveries() {
       </div>
       <p className="text-sm text-muted-foreground">
         {fmtNum(all.length)} returns to 100, {fmtNum(stillAt100)} of them still at 100. {fmtNum(few)} rest on {FEW} or fewer
-        running projects (dimmed): there the score is a few people&apos;s services and the way back is mostly what they did,
+        active projects (dimmed): there the score is a few people&apos;s deploys and the way back is mostly what they did,
         so they say little about what fixes a template. A fix or upgrade counts only when a deploy after it came within
         hours of the return. Press a name for its hour-by-hour detail below.
       </p>
@@ -119,7 +119,7 @@ export function HealthRecoveries() {
         <TableHeader>
           <TableRow>
             {head("name", "Template")}
-            {head("active", "Projects", { numeric: true, hint: "Projects running it at the return: the deploys its score rests on" })}
+            {head("active", "Active projects", { numeric: true, hint: "Active projects at the return. With one or two, the score is a few people's deploys" })}
             {head("low", "Low", { numeric: true, hint: "The lowest reading in the dip, and its day" })}
             {head("under", "Under 100", { numeric: true, hint: "From the first reading under 100 to the first back at 100; ≥ when it was already down when our snapshots begin" })}
             {head("back", "Back at 100")}

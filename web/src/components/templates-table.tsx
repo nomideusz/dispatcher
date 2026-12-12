@@ -36,7 +36,7 @@ const FILTERS = {
   all: { label: "All", test: () => true },
   earning: { label: "Earning", test: (r: Row) => (r.earned30d ?? 0) > 0 },
   idle: {
-    label: "Deployed, not earning",
+    label: "Running, not earning",
     // Two weeks in: younger ones mostly haven't had time to pay.
     test: (r: Row) =>
       (r.running ?? r.activeProjects) > 0 &&
@@ -104,7 +104,7 @@ function compare(a: Row, b: Row, key: SortKey): number {
 }
 
 /** Every template in one table: reach, money and dates side by side, and a
- * strip of the range's days — deploys up, kickback down. Filter, search and
+ * strip of the range's days — new projects up, kickback down. Filter, search and
  * sort live in the URL (?filter, ?q, ?sort=-lifetimeCents), so a reload or a
  * shared link keeps them. */
 export function TemplatesTable({
@@ -245,14 +245,14 @@ export function TemplatesTable({
               </TableHead>
               {header("newProjects", "New", newHint(dates, trackedSince.slice(0, 10), templates))}
               {header("projects", "Projects", "Projects made from it, by Railway's count. A stopped project stays in it, but now and then Railway takes one out, so it can dip; New keeps counting those")}
-              {header("activeProjects", "Active", "Projects live today")}
-              {header("running", "Running", "Service instances up now")}
+              {header("activeProjects", "Active projects", "Projects made from it that are still up, by Railway's count. Search sorts by it inside a health band")}
+              {header("running", "Running", "Running instances: services up now, so a four-service project counts up to four. Railway's metrics page calls this Active")}
               {header("earnedCents", `Earned ${dates.length}d`, `Kickback in the last ${dates.length} days`)}
               {header("perRunning", "$/running", "30-day kickback per running instance, from 3 running")}
               {header("payers", "Payers", "Deployers whose invoices paid us kickback")}
               {header("lifetimeCents", "Lifetime", "Kickback since it was published")}
               {header("publishedAt", "Published", "When it went live on the marketplace, UTC")}
-              {header("lastDeployAt", "Last deploy", "Newest project made from it, UTC, to the hourly sample that first saw it")}
+              {header("lastDeployAt", "Last project", "Newest project made from it, UTC, to the hourly sample that first saw it")}
               {header("lastPaidAt", "Paid", "Last kickback attributed to it, UTC, to the hourly sample; open the row for the first")}
           </TableRow>
         </TableHeader>
@@ -409,7 +409,7 @@ function TemplateRow({
         <TableCell numeric>
           {r.lifetimeCents > 0 ? (
             <div className="flex items-center justify-end gap-2">
-              <TableMeter value={Math.max(0.02, r.lifetimeCents / lifetimeTotal)} />
+              <TableMeter value={Math.max(0.02, r.lifetimeCents / lifetimeTotal)} className="w-10" />
               {fmtCents(r.lifetimeCents)}
             </div>
           ) : (

@@ -12,7 +12,7 @@ export function meta({}: Route.MetaArgs) {
 const TABS = [
   ["notebook", "Notebook", "Reports, findings, experiments and ideas"],
   ["creators", "Creators", "How established creators publish, from the daily market read"],
-  ["correlations", "Correlations", "Our health, search and deploy data cut together"],
+  ["correlations", "Correlations", "Our health, search and project data cut together"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 

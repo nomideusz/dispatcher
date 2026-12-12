@@ -33,7 +33,7 @@ type MarketTemplate struct {
 	Description    string
 	ActiveProjects int64
 	RecentProjects int64
-	// Projects is every project ever deployed from the template.
+	// Projects is every project ever made from the template.
 	Projects  int64
 	Health    *float64
 	Verified  bool
@@ -268,11 +268,11 @@ type candidateGroup struct {
 	// that looks like the same app, for groups we have none in.
 	Ours    []string `json:"ours"`
 	Similar string   `json:"similar,omitempty"`
-	// OurRecent is the group's 90-day projects that went to our templates:
+	// OurRecent is the group's recent projects that went to our templates:
 	// against Recent, how much of an app we publish others take.
 	OurRecent int64 `json:"ourRecent"`
-	// SimilarRecent is the 90-day projects of groups whose Similar names this
-	// one, so an app we publish carries its look-alikes' deploys in one row.
+	// SimilarRecent is the recent projects of groups whose Similar names this
+	// one, so an app we publish carries its look-alikes' in one row.
 	SimilarRecent int64 `json:"similarRecent"`
 	// Rivals counts other creators' templates of the same or a similar app.
 	Rivals int    `json:"rivals"`
@@ -357,7 +357,7 @@ func addCatalog(groups []*candidateGroup, catalog []struct{ TemplateID, Name str
 }
 
 // marketCopy is another creator's template that builds from our code:
-// its deploys pay its creator, not us.
+// its projects pay its creator, not us.
 type marketCopy struct {
 	ID             string    `json:"id"`
 	Name           string    `json:"name"`

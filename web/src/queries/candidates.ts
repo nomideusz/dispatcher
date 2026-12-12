@@ -8,8 +8,9 @@ export interface CandidateGroup {
   /** Railway's category of the leading template; mostly "Other". */
   category: string;
   templates: number;
+  /** Active projects over the group's templates. */
   active: number;
-  /** Projects deployed from the group in the last 90 days. */
+  /** Recent projects: made from the group in the last 90 days. */
   recent: number;
   /** The newest template's creation date: a recent one means fresh competition. */
   newest: string;
@@ -26,9 +27,9 @@ export interface CandidateGroup {
   ours: string[];
   /** The key of one of our groups that looks like the same app. */
   similar?: string;
-  /** The group's 90-day projects that went to our templates. */
+  /** The group's recent projects that went to our templates. */
   ourRecent: number;
-  /** 90-day projects of the groups whose similar names this one. */
+  /** Recent projects of the groups whose similar names this one. */
   similarRecent: number;
   /** Other creators' templates of the same or a similar app. */
   rivals: number;
@@ -37,7 +38,7 @@ export interface CandidateGroup {
 }
 
 /** Another creator's template that builds from one of our repos: its
- * deploys pay its creator, not us. */
+ * projects pay its creator, not us. */
 export interface MarketCopy {
   id: string;
   name: string;

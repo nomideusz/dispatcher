@@ -29,8 +29,8 @@ const recoveryHold = 6 * time.Hour
 const recoveryDip = 6 * time.Hour
 
 // Health is a live score, so a deploy that cleared the failures comes within
-// hours of the return: a push counts as taken only when the deploy count
-// rose from this long before the return (or the push, if later) ...
+// hours of the return: a push counts as taken only when Deployments rose
+// from this long before the return (or the push, if later) ...
 const deployNear = 6 * time.Hour
 
 // ... to this long after it: Railway reports the count in a daily batch, so a
@@ -66,14 +66,14 @@ type Recovery struct {
 	// 25 means new deploys replaced the failing ones, none means the failing
 	// ones came back, were deleted or turned 31 days old and left the score.
 	NewProjects int64 `json:"newProjects"`
-	// ActiveProjects is how many projects ran it at the return. With one or
-	// two, the score is a few people's services and the way back is mostly
-	// what they did, so it says little about what fixes a template.
+	// ActiveProjects is the active projects at the return. With one or two,
+	// the score is a few people's deploys and the way back is mostly what
+	// they did, so it says little about what fixes a template.
 	ActiveProjects int64 `json:"activeProjects"`
 	// FixedOn and UpgradedOn are the template's recorded fix and upgrade
 	// days, when they fall between the day before the dip and the return.
 	// A push is only credited when it was taken: FixTaken and UpgradeTaken
-	// say the deploy count rose close to the return and after the push (see
+	// say Deployments rose close to the return and after the push (see
 	// pushTaken). A push nobody deployed can't have cleared anything,
 	// whatever its timing.
 	FixedOn      string   `json:"fixedOn,omitempty"`
@@ -273,8 +273,8 @@ func pushTaken(ps []healthPoint, pushedAt, recoveredAt time.Time) bool {
 	return before != nil && after != nil && *after > *before
 }
 
-// deploysAt is the deploy count at the first reading at or after t, or the
-// last reading when t is past them all.
+// deploysAt is Deployments at the first reading at or after t, or the last
+// reading when t is past them all.
 func deploysAt(ps []healthPoint, t time.Time) *int64 {
 	i := sort.Search(len(ps), func(i int) bool { return !ps[i].SampledAt.Before(t) })
 	if i == len(ps) {

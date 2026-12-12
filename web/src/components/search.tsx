@@ -17,7 +17,7 @@ type View = "names" | "added" | "gaps" | "all";
 type SortKey = "query" | "best" | "move" | "demand" | "worth" | "first";
 type Value = (k: SearchKeyword, key: SortKey) => string | number | null;
 
-/** What reaching #1 adds, in 90-day projects: the keyword's demand times the
+/** What reaching #1 adds, in recent projects: the keyword's demand times the
  * share #1 holds over the share at our position (none when we're unlisted).
  * The biggest single result's projects are left out of demand: a template
  * holding most of a keyword from #14 ("hermes") gets them by name, not by
@@ -187,9 +187,9 @@ export function MarketSearch() {
               {header("query", "Keyword", undefined, false)}
               {header("best", "We rank", "Our best position now")}
               {header("move", "Week", "Places our best position moved since a week ago, off the list counting as #21. Sort it for the biggest rises first, again for the biggest falls")}
-              {header("demand", "Demand, 90 days", "Projects in 90 days of everything the search finds, so broad keywords count big templates more than once", false)}
-              {header("worth", "Worth at #1", "Projects in 90 days that reaching #1 would add, at most: demand less its biggest template, times what #1 holds over our spot (see What a position holds)")}
-              {header("first", "First result", "Sorted by the first result's projects in 90 days", false, "max-sm:hidden")}
+              {header("demand", "Demand, 90 days", "Recent projects (made in the last 90 days) of everything the search finds, so broad keywords count big templates more than once", false)}
+              {header("worth", "Worth at #1", "Recent projects that reaching #1 would add, at most: demand less its biggest template, times what #1 holds over our spot (see What a position holds)")}
+              {header("first", "First result", "Sorted by the first result's recent projects", false, "max-sm:hidden")}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -276,7 +276,7 @@ function KeywordRow({
             </a>
             <div className="truncate">
               {first.ours ? "" : `${first.creator || "unknown creator"} · `}
-              <Fig>{fmtNum(first.recent)}</Fig> in 90 days
+              <Fig>{fmtNum(first.recent)}</Fig> recent projects
             </div>
           </div>
         ) : (
@@ -327,7 +327,7 @@ function TopResults({ k }: { k: SearchKeyword }) {
           <a href={`https://railway.com/deploy/${r.code}`} target="_blank" rel="noreferrer" className="truncate hover:underline">
             {r.name}
           </a>
-          <span className="shrink-0 tabular-nums">{fmtNum(r.recent)}</span>
+          <span className="shrink-0 tabular-nums" title="Recent projects">{fmtNum(r.recent)}</span>
           <span className="truncate">{r.ours ? "ours" : r.creator}</span>
         </li>
       ))}
@@ -348,7 +348,7 @@ function Curve({ curve }: { curve: PositionShare[] }) {
     <Section
       id="positions"
       title="What a position holds"
-      text="Average share of a keyword's 90-day projects held by the template at each position, over every keyword with demand. Popular templates may rank high for being popular, so read it as an upper bound."
+      text="Average share of a keyword's recent projects held by the template at each position, over every keyword with demand. Popular templates may rank high for being popular, so read it as an upper bound."
     >
       <Table rows={top.length} className="max-w-xl">
         <TableHeader>

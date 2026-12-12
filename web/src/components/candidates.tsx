@@ -17,13 +17,13 @@ const monthFmt = new Intl.DateTimeFormat("en-US", { month: "short", year: "numer
 type View = "shortlist" | "market" | "behind" | "skip";
 
 type SortKey = "app" | "recent" | "active" | "rivals" | "leader" | "newest";
-/** Deploys a row stands for: under Ours behind, an app of ours carries its
- * look-alikes' deploys too, so n8n is one row, not nine. */
-const deploys = (g: CandidateGroup, view: View) => g.recent + (view === "behind" ? g.similarRecent : 0);
+/** Recent projects a row stands for: under Ours behind, an app of ours
+ * carries its look-alikes' too, so n8n is one row, not nine. */
+const recentOf = (g: CandidateGroup, view: View) => g.recent + (view === "behind" ? g.similarRecent : 0);
 const sortValue = (view: View) => (g: CandidateGroup, key: SortKey) =>
   ({
     app: (g.leader.name || g.key).toLowerCase(),
-    recent: deploys(g, view),
+    recent: recentOf(g, view),
     active: g.active,
     rivals: g.rivals,
     leader: g.leader.name ? g.leader.health : null,
@@ -50,8 +50,8 @@ export function Candidates({ templates }: { templates: TimelineTemplate[] }) {
   const groups = q.data?.groups ?? [];
   const inView = (g: CandidateGroup, v: View) => {
     // Apps we publish (or something like them) where others take most of
-    // the deploys: a listing to fix is cheaper than a template to build.
-    if (v === "behind") return g.ours.length > 0 && g.ourRecent * 2 < deploys(g, v);
+    // the recent projects: a listing to fix is cheaper than a template to build.
+    if (v === "behind") return g.ours.length > 0 && g.ourRecent * 2 < recentOf(g, v);
     if (v !== "market") return g.status === v;
     if (g.status) return false;
     if (hidePlumbing && PLUMBING.has(g.category)) return false;
@@ -72,7 +72,7 @@ export function Candidates({ templates }: { templates: TimelineTemplate[] }) {
     "recent",
     ["app"],
   );
-  const maxRecent = Math.max(1, ...rows.map((g) => deploys(g, current)));
+  const maxRecent = Math.max(1, ...rows.map((g) => recentOf(g, current)));
   // Market hides apps we have by default, which would leave "We have" a
   // column of dashes.
   const third =
@@ -98,7 +98,7 @@ export function Candidates({ templates }: { templates: TimelineTemplate[] }) {
       <Section
         id="apps"
         title="Apps on Railway"
-        text={`What people deploy, one row per app, from Railway's marketplace read ${fmtAgo(q.data.fetchedAt, new Date().toISOString())} ago. Ours behind: apps we publish where others take most of the deploys.`}
+        text={`What people deploy, one row per app, from Railway's marketplace read ${fmtAgo(q.data.fetchedAt, new Date().toISOString())} ago. Ours behind: apps we publish where others take most of the recent projects.`}
       >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div role="group" aria-label="Candidates view" className="flex gap-1">
@@ -166,10 +166,10 @@ export function Candidates({ templates }: { templates: TimelineTemplate[] }) {
         <TableHeader>
           <TableRow>
             {head("app", "App")}
-            {head("recent", "Deployed, 90 days", {
-              hint: current === "behind" ? "Look-alike apps (n8n with postgres, simple n8n) count in the app's row" : "Same-name templates count as one app",
+            {head("recent", "Recent projects", {
+              hint: `Projects made in the last 90 days. ${current === "behind" ? "Look-alike apps (n8n with postgres, simple n8n) count in the app's row" : "Same-name templates count as one app"}`,
             })}
-            {head("active", "Active", { numeric: true })}
+            {head("active", "Active projects", { numeric: true, hint: "Projects still up, over all the app's templates" })}
             {head("rivals", "Templates", { numeric: true, hint: "Other creators' templates of this app" })}
             {head("leader", "Leading template", { hint: "Its creator and age; deploy health shows when under 70%. Sorted by health" })}
             {head("newest", "Newest", { numeric: true, hint: "When the latest template of this app went up" })}
@@ -244,8 +244,8 @@ function CandidateRow({
       </TableRowHead>
       <TableCell>
         <div className="flex items-center gap-2">
-          <span className="w-12 text-right tabular-nums">{fmtNum(deploys(g, view))}</span>
-          <TableMeter value={deploys(g, view) / maxRecent} color="var(--chart-3)" className="w-24" />
+          <span className="w-12 text-right tabular-nums">{fmtNum(recentOf(g, view))}</span>
+          <TableMeter value={recentOf(g, view) / maxRecent} color="var(--chart-3)" className="w-24" />
         </div>
       </TableCell>
       <TableCell numeric>{fmtNum(g.active)}</TableCell>
@@ -272,7 +272,7 @@ function CandidateRow({
           g.ours.length > 0 ? "Yes" : (g.similar ?? "—")
         ) : view === "behind" ? (
           <>
-            <span className="tabular-nums text-foreground">{fmtNum(g.ourRecent)}</span> of {fmtNum(deploys(g, view))}
+            <span className="tabular-nums text-foreground">{fmtNum(g.ourRecent)}</span> of {fmtNum(recentOf(g, view))}
             {g.similarRecent > 0 && <div className="truncate">{fmtNum(g.similarRecent)} from look-alike apps</div>}
           </>
         ) : (
@@ -367,7 +367,7 @@ function Originals({ groups, templates }: { groups: CandidateGroup[]; templates:
   );
 }
 
-/** Other creators' templates built from our repos. Their deploys pay them,
+/** Other creators' templates built from our repos. Their projects pay them,
  * and they run whatever we push to main. */
 export function Copies({ copies }: { copies: MarketCopy[] }) {
   if (copies.length === 0) return null;
@@ -389,7 +389,7 @@ export function Copies({ copies }: { copies: MarketCopy[] }) {
             </a>
             <span className="text-xs text-muted-foreground">
               by {c.creator || "unknown creator"} · {c.repo.replace(/^github\.com\//i, "")} · published{" "}
-              {fmtDay(c.createdAt)} · {fmtNum(c.activeProjects)} active, {fmtNum(c.recentProjects)} in 90 days
+              {fmtDay(c.createdAt)} · {fmtNum(c.activeProjects)} active projects, {fmtNum(c.recentProjects)} recent
             </span>
           </li>
         ))}

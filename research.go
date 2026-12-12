@@ -376,7 +376,7 @@ type creatorsResponse struct {
 	Creators     []creatorRow `json:"creators"`
 }
 
-// maxCreators bounds the list, by 90-day projects; watched creators and
+// maxCreators bounds the list, by recent projects; watched creators and
 // ours are always in it.
 const maxCreators = 150
 

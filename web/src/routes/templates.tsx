@@ -63,7 +63,7 @@ export default function Templates() {
             <Section
               id="copies"
               title="Copies"
-              text="Templates by other creators that build from our repos. Their deploys pay their creator, not us, yet they build whatever we push to main."
+              text="Templates by other creators that build from our repos. Their projects pay their creator, not us, yet they build whatever we push to main."
             >
               <Copies copies={copies} />
             </Section>

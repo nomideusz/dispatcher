@@ -7,9 +7,10 @@ Reads Railway's public search for each keyword, then each result's health and
 active projects, and applies the ranking rule from
 docs/research/railway-search-ranking.md: text tier, then health band (100 >
 75-99 > unscored > under 75), then active projects. A new template named
-exactly for the keyword is tier 0. It starts unscored, since nothing runs it,
-and once someone else runs it healthily it is a tier-0 100 with few active
-projects. Our own deploys never give it a score (tested 8-9 Nov 2026).
+exactly for the keyword is tier 0. It starts unscored, since no deploy counts
+toward a score yet, and once someone else's deploy comes up healthy it is a
+tier-0 100 with few active projects. Our own deploys never start a score
+(tested 8-9 Nov 2026).
 
 It also says whether the keyword's exact slug is free. A slug is first-come, and
 an unpublished template keeps its code. An exact slug lifts a template to tier 0
@@ -79,11 +80,11 @@ def read(q, n=10):
 
 
 def where(rows, health, active):
-    """1-based position a tier-0 template with this health and active count
-    would take. A verified listing in tier 0 counts as ahead whatever its band:
+    """1-based position a tier-0 template with this health and this many active
+    projects would take. A verified listing in tier 0 counts as ahead whatever its band:
     Railway verifies vendors' own templates, and those sit high (the research
     could measure no more than that). So does an exact tie: on 2 Dec 2026 our new
-    Vendure and Spree, unscored with 0 active, each landed behind A3A's older
+    Vendure and Spree, unscored with 0 active projects, each landed behind A3A's older
     listing with the same numbers."""
     key = (0, band_rank(health), -active)
     return 1 + sum(1 for r in rows
@@ -99,16 +100,16 @@ def main():
         print(f"{q}:")
         for i, r in enumerate(rows, 1):
             h = r.get("health")
-            print(f"  #{i:<2} tier {r['tier']}  health {h if h is not None else '-':>4}  active {r.get('activeProjects') or 0:>6}"
+            print(f"  #{i:<2} tier {r['tier']}  health {h if h is not None else '-':>4}  active projects {r.get('activeProjects') or 0:>6}"
                   f"  {r['name'][:50]}  ({r['code']}, {(r.get('creator') or {}).get('name') or '?'}"
                   + (", verified)" if r.get("isVerified") else ")"))
         t0 = [r for r in rows if r["tier"] == 0]
         at100 = [r for r in t0 if r.get("health") is not None and r["health"] >= 100]
         print(f"  tier 0: {len(t0)} listings, {len(at100)} at 100"
-              + (f" (active {', '.join(str(r.get('activeProjects') or 0) for r in at100)})" if at100 else ""))
+              + (f" (active projects {', '.join(str(r.get('activeProjects') or 0) for r in at100)})" if at100 else ""))
         print(f"  a new exact-name template: about #{where(rows, None, 0)} while unscored,"
-              f" #{where(rows, 100, 1)} once someone else's deploy runs it at 100,"
-              f" #{where(rows, 100, 20)} at 100 with 20 active")
+              f" #{where(rows, 100, 1)} once someone else's deploy scores it 100,"
+              f" #{where(rows, 100, 20)} at 100 with 20 active projects")
         try:
             slug, owner = slug_owner(q)
             print(f"  slug `{slug}`: " + ("free, claim it" if owner is None

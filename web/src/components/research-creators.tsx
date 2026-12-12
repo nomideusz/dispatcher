@@ -74,7 +74,7 @@ export function Creators() {
       <Section
         id="creators"
         title="Creators"
-        text={`Every workspace that publishes on Railway, by projects in the last 90 days. Star the ones to follow. Market read ${fmtAgo(q.data.fetchedAt, new Date().toISOString())} ago.`}
+        text={`Every workspace that publishes on Railway, by recent projects: those made in the last 90 days. Star the ones to follow. Market read ${fmtAgo(q.data.fetchedAt, new Date().toISOString())} ago.`}
       >
         <div className="flex flex-wrap items-center gap-3">
           <div role="group" aria-label="Which creators" className="inline-flex border bg-muted p-0.5">
@@ -117,14 +117,14 @@ export function Creators() {
               </TableHead>
               {head("name", "Creator")}
               {head("listings", "Listings", { numeric: true })}
-              {head("recent", "Projects, 90 days", { hint: "New projects from all their listings in the last 90 days" })}
+              {head("recent", "Recent projects", { hint: "Projects made from all their listings in the last 90 days" })}
               {head("per", "Per listing", { numeric: true })}
-              {head("pulling", "Pulling", { numeric: true, hint: "Share of listings with any project in 90 days" })}
+              {head("pulling", "Pulling", { numeric: true, hint: "Share of listings with a recent project" })}
               {head("at100", "At 100", { numeric: true, hint: "Share of listings at health exactly 100, the top search band" })}
               {head("plain", "Plain names", { numeric: true, hint: "Share named for the app alone: no tagline, version or 'by'" })}
               {head("ones", "#1s", { numeric: true, hint: "Tracked keywords where one of their listings is #1 in the latest search run; first four in brackets" })}
               {head("first", "Since", { numeric: true, hint: "Their first listing still on the marketplace" })}
-              {head("new90", "New, 90 days", { numeric: true })}
+              {head("new90", "New listings", { numeric: true, hint: "Listings published in the last 90 days" })}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -296,7 +296,7 @@ function CreatorDetail({ workspaceId, us, onClose }: { workspaceId: string; us?:
       )}
 
       <div className={cn(DOCKET, "grid-cols-2 sm:grid-cols-3 xl:grid-cols-6")}>
-        <DocketCell small label="Projects, 90 days" value={fmtNum(c.recent)}>
+        <DocketCell small label="Recent projects" value={fmtNum(c.recent)}>
           {cmp((x) => fmtNum(x.recent))}
         </DocketCell>
         <DocketCell small label="Per listing" value={perListing(c).toFixed(1)}>
@@ -403,8 +403,8 @@ function ListingsTable({ listings }: { listings: CreatorListing[] }) {
           {head("name", "Listing")}
           {head("created", "Published", { numeric: true })}
           {head("health", "Health", { numeric: true, hint: `Blank: unscored, no deploy of the last ${SCORE_WINDOW_DAYS} days counts toward a score` })}
-          {head("active", "Active", { numeric: true })}
-          {head("recent", "Projects, 90 days", { numeric: true })}
+          {head("active", "Active projects", { numeric: true, hint: "Projects made from it that are still up" })}
+          {head("recent", "Recent projects", { numeric: true, hint: "Projects made from it in the last 90 days" })}
           {head("slots", "Search", { hint: "Tracked keywords where it is in the first four, best first" })}
         </TableRow>
       </TableHeader>

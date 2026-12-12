@@ -19,7 +19,7 @@ type Biggest = "kept" | "out";
 
 const MEASURES: { key: Measure; label: string; board: string }[] = [
   { key: "kickback", label: "Kickback", board: "Kickback earned" },
-  { key: "projects", label: "User deploys", board: "Deployed by users" },
+  { key: "projects", label: "New projects", board: "Projects made by users" },
 ];
 const FIELDS: { key: Field; label: string }[] = [
   { key: "templates", label: "Templates" },
@@ -348,7 +348,7 @@ function build(data: TimelineResponse, measure: Measure, field: Field, timeline:
   return { days, racers: scoring, all, ranks, leader, tookLead, weight, clock, even, launch, per: perTemplate, leftOut, legend: legendOf(field, scoring) };
 }
 
-/** Kickback lands in monthly invoice lumps, deploys in bursts: shown as
+/** Kickback lands in monthly invoice lumps, new projects in bursts: shown as
  * they came, a bar leaps in a blink and then stands still for weeks. Each
  * day's amount is spread over the days that follow, so bars grow; nothing
  * shows before it arrived, and the last day still adds up to the total. */
@@ -673,12 +673,12 @@ export function RaceBoard({ data }: { data: TimelineResponse }) {
         {start === "full" && "The race starts once ten racers have scored; what they had by then is their head start. "}
         {measure === "kickback"
           ? "A payout is spread over the week after it lands, so bars grow rather than leap. "
-          : "Each day's deploys are spread over the next three days. "}
+          : "Each day's new projects are spread over the next three days. "}
         {pace === "real"
           ? "Every day takes the same time, a little less while only one racer is in play. "
           : "Days when places change run slowly, days when nothing moves pass quickly. "}
         {measure === "projects" &&
-          "User deploys counts every project other users created from a template (its Total deploys on Railway, the New and Projects columns on Templates), whether or not it is still live. "}
+          "New projects counts every project other users made from a template (its Total Projects on Railway, the New and Projects columns on Templates), whether or not it is still up. "}
         {clock === "launch"
           ? race.per
             ? "From launch, every template starts on its publish day, and each day a group's bar adds what its templates that old added that day, on average, so young templates count for the days they have had; a bar stops where fewer than five of its templates are that old. "

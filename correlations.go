@@ -212,7 +212,7 @@ func studySearchMoves(db *gorm.DB, in *correlationInput) correlation {
 		ID: "search-moves", Title: "Winning and losing #1", Source: "ours",
 		Question: "When one of our templates takes or loses #1 on a tracked keyword, do its new projects follow the next week?",
 		Caveat: "Search is read once a day and a template's new projects are counted over all of its keywords, so a #1 on a keyword nobody types moves nothing. " +
-			"Before and after are not a controlled test: whatever moved the rank (a rival, a health drop) may also move deploys. Held #1 is the baseline.",
+			"Before and after are not a controlled test: whatever moved the rank (a rival, a health drop) may also move new projects. Held #1 is the baseline.",
 		Columns: moveColumns, Rows: []map[string]any{},
 	}
 	var rows []struct {
@@ -386,7 +386,7 @@ func studyHealthMoves(_ *gorm.DB, in *correlationInput) correlation {
 	case !okU || !okD || !okS:
 		c.Takeaway = "Not enough moves yet to say."
 	case u < s && d < s:
-		c.Takeaway = fmt.Sprintf("New projects fell after moves both up (%s) and down (%s), against %s on days with no move: day-to-day band moves don't show in deploys.",
+		c.Takeaway = fmt.Sprintf("New projects fell after moves both up (%s) and down (%s), against %s on days with no move: day-to-day band moves don't show in new projects.",
 			signedPct(u), signedPct(d), signedPct(s))
 	default:
 		c.Takeaway = fmt.Sprintf("Moves up came with %s new projects the next week and moves down with %s, against %s on days with no move.",
@@ -467,18 +467,18 @@ func rhoReading(rho float64, more, less string) string {
 }
 
 // studyCreatorTraits: which habits of established creators go with more
-// deploys per listing.
+// recent projects per listing.
 func studyCreatorTraits(_ *gorm.DB, in *correlationInput) correlation {
 	c := correlation{
 		ID: "creator-traits", Title: "What established creators do differently", Source: "market",
-		Question: "Across creators with five or more listings, which habits go with more new projects per listing?",
+		Question: "Across creators with five or more listings, which habits go with more recent projects per listing?",
 		Caveat: "Rank correlation (Spearman's rho) over creators, not listings, from today's market read: 1 is a perfect match, 0 none. " +
 			"It shows what goes together, not what causes what: a creator whose listings pull may keep them at 100 because people use them.",
 		Columns: []corrColumn{
 			{Key: "trait", Label: "Habit"},
-			{Key: "rho", Label: "Rho", Numeric: true, Format: "rho", Hint: "Against 90-day projects per listing"},
+			{Key: "rho", Label: "Rho", Numeric: true, Format: "rho", Hint: "Against recent projects (made in the last 90 days) per listing"},
 			{Key: "reading", Label: "Reading"},
-			{Key: "top", Label: "Top quarter", Numeric: true, Format: "decimal", Hint: "The habit's median among the quarter of creators with the most projects per listing"},
+			{Key: "top", Label: "Top quarter", Numeric: true, Format: "decimal", Hint: "The habit's median among the quarter of creators with the most recent projects per listing"},
 			{Key: "rest", Label: "The rest", Numeric: true, Format: "decimal"},
 		},
 		Rows: []map[string]any{},
@@ -546,7 +546,7 @@ func studyCreatorTraits(_ *gorm.DB, in *correlationInput) correlation {
 	sort.SliceStable(c.Rows, func(i, j int) bool {
 		return math.Abs(c.Rows[i]["rho"].(float64)) > math.Abs(c.Rows[j]["rho"].(float64))
 	})
-	c.Takeaway = fmt.Sprintf("Over %d creators, the habit most tied to projects per listing is %q (rho %.2f).", len(rows), lowerFirst(best), bestRho)
+	c.Takeaway = fmt.Sprintf("Over %d creators, the habit most tied to recent projects per listing is %q (rho %.2f).", len(rows), lowerFirst(best), bestRho)
 	return c
 }
 
@@ -561,14 +561,14 @@ func lowerFirst(s string) string {
 func studyAgePull(_ *gorm.DB, in *correlationInput) correlation {
 	c := correlation{
 		ID: "age-pull", Title: "Does a listing keep pulling as it ages?", Source: "market",
-		Question: "By listing age, how many still get new projects, and how many?",
+		Question: "By listing age, how many still have recent projects, and how many?",
 		Caveat: "One market read, so old listings are the survivors: those removed or never used since are gone from the count. " +
-			"Projects are the last 90 days, so a listing under 90 days old has had less time to collect them.",
+			"Recent projects are those of the last 90 days, so a listing under 90 days old has had less time to collect them.",
 		Columns: []corrColumn{
 			{Key: "age", Label: "Age"},
 			{Key: "listings", Label: "Listings", Numeric: true, Format: "count"},
-			{Key: "pulling", Label: "Pulling", Numeric: true, Format: "pct", Hint: "Share with any project in the last 90 days"},
-			{Key: "median", Label: "Median, pulling ones", Numeric: true, Format: "decimal", Hint: "90-day projects of the median listing among those pulling"},
+			{Key: "pulling", Label: "Pulling", Numeric: true, Format: "pct", Hint: "Share with a recent project: one made in the last 90 days"},
+			{Key: "median", Label: "Median, pulling ones", Numeric: true, Format: "decimal", Hint: "Recent projects of the median listing among those pulling"},
 			{Key: "ours", Label: "Ours pulling", Numeric: true, Format: "pct", Hint: "The same share for our listings of that age"},
 			{Key: "oursN", Label: "Ours", Numeric: true, Format: "count"},
 		},
@@ -619,24 +619,24 @@ func studyAgePull(_ *gorm.DB, in *correlationInput) correlation {
 		c.Rows = append(c.Rows, row)
 	}
 	if bestI >= 0 {
-		c.Takeaway = fmt.Sprintf("Listings %s old are the likeliest to still get new projects: %.0f%% of them do.", lowerFirst(buckets[bestI].label), bestShare*100)
+		c.Takeaway = fmt.Sprintf("Listings %s old are the likeliest to still have recent projects: %.0f%% of them do.", lowerFirst(buckets[bestI].label), bestShare*100)
 	}
 	return c
 }
 
 // studyNamingInApp: inside apps with both kinds of name, which listings take
-// the deploys: the plain ones or the ones with a tagline.
+// the recent projects: the plain ones or the ones with a tagline.
 func studyNamingInApp(_ *gorm.DB, in *correlationInput) correlation {
 	c := correlation{
 		ID: "naming-in-app", Title: "Plain names against taglines, same app", Source: "market",
-		Question: "Among listings of the same app, do the ones named for the app alone get more projects than those with a tagline or version?",
+		Question: "Among listings of the same app, do the ones named for the app alone get more recent projects than those with a tagline or version?",
 		Caveat: "Apps are grouped the way Candidates groups them (the name before any tagline). Comparing inside an app takes out how popular the app is, " +
 			"but not health, age or the creator, which differ between the listings.",
 		Columns: []corrColumn{
 			{Key: "style", Label: "Name"},
 			{Key: "listings", Label: "Listings", Numeric: true, Format: "count"},
-			{Key: "perListing", Label: "Projects per listing", Numeric: true, Format: "decimal", Hint: "90-day projects, mean per listing"},
-			{Key: "leads", Label: "Leads its app", Numeric: true, Format: "count", Hint: "Apps where a listing named this way has the most 90-day projects"},
+			{Key: "perListing", Label: "Recent projects per listing", Numeric: true, Format: "decimal", Hint: "Projects made in the last 90 days, mean per listing"},
+			{Key: "leads", Label: "Leads its app", Numeric: true, Format: "count", Hint: "Apps where a listing named this way has the most recent projects"},
 		},
 		Rows: []map[string]any{},
 	}
@@ -692,6 +692,6 @@ func studyNamingInApp(_ *gorm.DB, in *correlationInput) correlation {
 		map[string]any{"style": "Named for the app alone", "listings": plainN, "perListing": pp, "leads": plainLead},
 		map[string]any{"style": "Tagline or version", "listings": tagN, "perListing": tp, "leads": tagLead},
 	)
-	c.Takeaway = fmt.Sprintf("In %d apps with both, plain names lead %d and average %.1f projects per listing against %.1f for taglines.", apps, plainLead, pp, tp)
+	c.Takeaway = fmt.Sprintf("In %d apps with both, plain names lead %d and average %.1f recent projects per listing against %.1f for taglines.", apps, plainLead, pp, tp)
 	return c
 }

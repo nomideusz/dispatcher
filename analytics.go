@@ -139,8 +139,8 @@ type metricChange struct {
 	ChangePct *float64 `json:"changePct"`
 }
 
-// Railway reports two families of deploy counts and both are shown under
-// their own names. Projects / RecentProjects / ActiveProjects come from the
+// Railway reports two families of counts and both are shown under their
+// own names. Projects / RecentProjects / ActiveProjects come from the
 // template list (the templates page). RunningInstances is templateMetrics'
 // activeDeployments, which Railway's metrics page defines as "currently
 // running instances of this template"; it runs well above active projects

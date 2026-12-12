@@ -30,8 +30,9 @@ type timelineEvent struct {
 const microsoftEdgeTemplate = "a4109b00-ce9d-47ee-be2b-b15f5d5ec5de"
 
 // usageSample is the workspace's project counts at one collector sample,
-// and how many published templates had projects at all (Deployed), live
-// projects (Active) and kickback in Railway's trailing 30 days (Earning).
+// and how many published templates had projects at all (Deployed), something
+// in use (Active: a running instance where the sample has them, else an active
+// project) and kickback in Railway's trailing 30 days (Earning).
 // Running is nil on samples taken before templateMetrics was collected,
 // Earning on those before earningsLast30Days was. LifetimeCents is what the
 // published templates had earned by then.
@@ -75,7 +76,7 @@ type timelineActivity struct {
 
 // timelineTemplate is a template's latest snapshot plus what the timeline
 // knows about it: the window's projects and kickback, day by day in Activity,
-// and the dates it was last deployed and first/last paid (all time).
+// and the dates of its latest new project and first/last payment (all time).
 type timelineTemplate struct {
 	TemplateID string     `json:"templateId"`
 	Name       string     `json:"name"`

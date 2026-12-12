@@ -3,7 +3,7 @@ import { Fig } from "~/components/page";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableRowHead, useSort } from "~/components/ui/table";
 import { earned30, HEALTH_FLOOR } from "~/lib/catalog";
 import { fmtDay, fmtLongDay, fmtNum, fmtUsd, shortNames } from "~/lib/format";
-import { FIX_TEST_DEPLOYS, HEALTH_FALL, type HealthRead, leftWindow, onWatch, readHealth, SCORE_WINDOW_DAYS, SCORED_DEPLOYS, scoredToBlame, SLOW_FILL_DAYS, sleepNote, WATCH_DAYS, windowNote } from "~/lib/health";
+import { FIX_TEST_PROJECTS, HEALTH_FALL, type HealthRead, leftWindow, onWatch, readHealth, SCORE_WINDOW_DAYS, SCORED_DEPLOYS, scoredToBlame, SLOW_FILL_DAYS, sleepNote, WATCH_DAYS, windowNote } from "~/lib/health";
 import { cn } from "~/lib/utils";
 import type { HealthSeries, TimelineTemplate } from "~/queries/analytics";
 
@@ -126,7 +126,7 @@ export function HealthWatch({ templates, series }: { templates: TimelineTemplate
         <Fig>{fmtNum(count("notHeld"))}</Fig> didn&apos;t hold
         {count("fellSinceFix") > 0 && (
           <>
-            , and <Fig>{fmtNum(count("fellSinceFix"))}</Fig> fell since with no new deploys to blame
+            , and <Fig>{fmtNum(count("fellSinceFix"))}</Fig> fell since with no new projects to blame
           </>
         )}
         .
@@ -141,11 +141,11 @@ export function HealthWatch({ templates, series }: { templates: TimelineTemplate
               Last {series.days.length}d
             </TableHead>
             {head("newProjects", "New", { numeric: true, hint: `Projects made from it in the last ${WATCH_DAYS} days. Only these can show whether the current image deploys well` })}
-            {head("redeploys", "Redeploys", { numeric: true, hint: `Deploys in the last ${WATCH_DAYS} days beyond the new projects: deployers redeploying what they already run, and our own canaries. Railway counts them about once a day` })}
+            {head("redeploys", "Redeploys", { numeric: true, hint: `Deployments in the last ${WATCH_DAYS} days beyond the new projects: deployers redeploying what they already run, and our own canaries. Railway counts them about once a day` })}
             {head("fill", `To ${SCORED_DEPLOYS}`, { numeric: true, hint: `Days to collect ${SCORED_DEPLOYS} new projects at the last ${WATCH_DAYS} days' pace. Health counts the deploys made in the last ${SCORE_WINDOW_DAYS} days, the latest ${SCORED_DEPLOYS} at most. Within ${SLOW_FILL_DAYS} days all ${SCORED_DEPLOYS} count: health moves in steps of 4 as new deploys land, and newer ones push a bad one out. Past that, fewer count, so it moves in odd steps and a deploy stays in the score until it is ${SCORE_WINDOW_DAYS} days old` })}
-            {head("fix", "Since fix", { numeric: true, hint: `New projects since the fix went out (since the end of its day when only the day was recorded). Under ${FIX_TEST_DEPLOYS}, the fix can't be judged: health reads deploys made before it, which a push doesn't redeploy` })}
+            {head("fix", "Since fix", { numeric: true, hint: `New projects since the fix went out (since the end of its day when only the day was recorded). Under ${FIX_TEST_PROJECTS}, the fix can't be judged: health reads deploys made before it, which a push doesn't redeploy` })}
             {head("earned", "Earned 30d", { numeric: true })}
-            {head("running", "Running", { numeric: true, hint: `Service instances up now. Health doesn't count these: only deploys made in the last ${SCORE_WINDOW_DAYS} days` })}
+            {head("running", "Running", { numeric: true, hint: `Running instances: services up now. Health doesn't count these, only deploys made in the last ${SCORE_WINDOW_DAYS} days` })}
             <TableHead>Reading</TableHead>
           </TableRow>
         </TableHeader>

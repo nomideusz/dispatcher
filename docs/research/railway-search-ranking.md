@@ -23,7 +23,7 @@ Research of 8 November 2026. It covers what Railway's marketplace search matches
    4. under 75 (corrected 3 Dec from 70: see "The cliff is at 75, not 70").
 
    Within the top band, the template with more active projects ranks first. This rule names the real #1 for 74% of keywords and overlaps the real top four by 80%.
-3. **Exact names win the money.** A name or slug equal to the query holds 55% of the deploy-weighted top-four slots and 53% of all #1 slots.
+3. **Exact names win the money.** A name or slug equal to the query holds 55% of the top-four slots weighted by recent projects, and 53% of all #1 slots.
 4. **Health has a cliff at 100, not a slope.** 99 ranks the same as 75. Below 75, a template falls under the unscored ones, and it can fall under scored templates a tier or two lower too: our exact-name "Claude Code" at 50 is #22 for "claude code" (see Experiments). A template with no deploy in the last 31 days has no score at all.
 5. **Reputation and readme quality don't move rank.** Partner status, creator size and public profile show no effect. Readme length, icon and support health don't either. Verified templates sit higher, but only Railway can verify one.
 6. **Most of our gaps are health, not names.** Renaming wins little and often loses keywords that the tagline was earning. The biggest single gains are three moves:
@@ -31,16 +31,16 @@ Research of 8 November 2026. It covers what Railway's marketplace search matches
    - getting from 96 to 100;
    - keeping templates at 75 or above.
 
-The first four positions take 67% of a keyword's deploys: #1 29.7%, #2 17.3%, #3 10.8%, #4 9.0%.
+The first four positions take 67% of a keyword's recent projects: #1 29.7%, #2 17.3%, #3 10.8%, #4 9.0%.
 
 ## Data
 
 - **Results:** the top 60 for all 726 Dispatcher keywords, fetched on 8 Nov from `templateSearch`. That gives 12,276 result rows over 668 keywords that returned anything. railway.com/templates calls the same resolver (`templateSearch`, `first: 50`), so this is the order visitors see.
-- **Templates:** all 7,776 published templates with every public field: readme, tags, verified and approved flags, maintainer partner profile, creator, health, deploy counts, support health and dates.
+- **Templates:** all 7,776 published templates with every public field: readme, tags, verified and approved flags, maintainer partner profile, creator, health, project counts, support health and dates.
 - **Rank history:** Dispatcher's `search_ranks` (28 Oct–7 Nov, up to 726 keywords a day, top 20). Joined with hourly `template_snapshots` health, this gives 84 (keyword, our template) series in which health changed.
 - **Probes:** about 80 controlled queries, using words that appear in only one field of one template.
 
-**Demand** is Dispatcher's figure: deploys over 90 days of the templates a keyword returns. Railway publishes no search counts, so demand measures interest in what a keyword finds, not how often people type it. Keywords that return the same templates share a figure; "linux desktop *" is one example.
+**Demand** is Dispatcher's figure: the recent projects (made in the last 90 days) of the templates a keyword returns. Railway publishes no search counts, so demand measures interest in what a keyword finds, not how often people type it. Keywords that return the same templates share a figure; "linux desktop *" is one example.
 
 ## What is matched
 
@@ -65,7 +65,7 @@ So a readme can be written purely for users. Only the name, the slug and roughly
 
 Each result is classed by how its name and slug match the query. Only 8.5% of result pairs are out of tier order.
 
-| Tier | Share of results | Median position | In top 4 | Deploy-weighted share of top-4 slots | Share of #1 |
+| Tier | Share of results | Median position | In top 4 | Share of top-4 slots, weighted by recent projects | Share of #1 |
 |---|---|---|---|---|---|
 | 0. Name or slug equals the query | 8% | 2 | 73% | **55.3%** | 53.3% |
 | 1. Name starts with the query | 15% | 11 | 20% | 16.9% | 13.9% |
@@ -80,9 +80,9 @@ Each result is classed by how its name and slug match the query. Only 8.5% of re
   - **Tested 9 Nov.** We moved LiteLLM to `router` and OpenWorker to `autonomous` with their names unchanged ("LiteLLM | AI Gateway for 100+ LLM APIs", "OpenWorker | Open-Source AI Coworker…"). "router" put LiteLLM at #9 and "autonomous" put OpenWorker at #4, below tier-2 names that contain the word even when unscored or at health 0. After the taglines took the word ("LLM Router and AI Gateway…", "Autonomous AI Coworker…"), both were #1 within two minutes, still unscored.
   - Every earlier slug win had the word in the name: `edge` is "Microsoft Edge", `mint` is "Linux Mint", `ssh` is "SSH Bastion".
   - Outside the exact-name tier it ranks #1 in 96% of cases for tier-2 names, and it beats 352 of 403 same-tier rivals in tier 1.
-  - **It doesn't beat a tier-2 rival at exactly 100.** On 9 Nov our `ubuntu-terminal` (name "Linux Terminal | Ubuntu Web Shell…", health 96, 139 active) fell to #2 for "ubuntu terminal" under onepush's "Ubuntu Web Terminal" (published 29 Oct, tier 2, health 100, 8 active). The same day `linux-desktop-kde` at 50 still held #1 for "linux desktop kde" over two tier-2 rivals at 96. So an exact slug on a non-exact name sits between tier 0 and tier 2: above 70–99 and lower rivals, below a tier-2 listing at 100.
-  - **Exactly 100 also lifts tier 2 over tier 1.** On 13 Nov Linux Terminal (name starts with "Linux Terminal", tier 1, health 92, 147 active) was #2 for "linux terminal" under "Kali Linux Web Terminal" (tier 2, health 100, 1 active). The exact-name tier still holds against 100: for "outline", three tier-0 listings at 84, unscored and 50 rank above a tier-1 "Outline Knowledge Base" at 100. So below tier 0, the 100 band can beat a better text match.
-  - **On a two-word query, 100 can beat an exact name too.** On 14 Nov, for "cobalt tools", codestorm's "Cobalt Tools" (exact name and slug, health 80, 146 active) was #5 under four "Cobalt Tools …" listings that only start with the query, all at exactly 100 (60, 11, 4 and 3 active). For "new api", two unscored listings named exactly "New API" sat at #3 and #4 under "new-api-template" (tier 2, 100, 3 active) and our tagline listing (tier 1, 100, 2 active). The one-word cases still put the exact name first: "outline" as above, and "sillytavern", where exact names at 92, 88 and 75 rank above three tier-1 listings at 100. So an exact name is a safe gain only when the template is at exactly 100, or the query is one word.
+  - **It doesn't beat a tier-2 rival at exactly 100.** On 9 Nov our `ubuntu-terminal` (name "Linux Terminal | Ubuntu Web Shell…", health 96, 139 active projects) fell to #2 for "ubuntu terminal" under onepush's "Ubuntu Web Terminal" (published 29 Oct, tier 2, health 100, 8 active projects). The same day `linux-desktop-kde` at 50 still held #1 for "linux desktop kde" over two tier-2 rivals at 96. So an exact slug on a non-exact name sits between tier 0 and tier 2: above 70–99 and lower rivals, below a tier-2 listing at 100.
+  - **Exactly 100 also lifts tier 2 over tier 1.** On 13 Nov Linux Terminal (name starts with "Linux Terminal", tier 1, health 92, 147 active projects) was #2 for "linux terminal" under "Kali Linux Web Terminal" (tier 2, health 100, 1 active projects). The exact-name tier still holds against 100: for "outline", three tier-0 listings at 84, unscored and 50 rank above a tier-1 "Outline Knowledge Base" at 100. So below tier 0, the 100 band can beat a better text match.
+  - **On a two-word query, 100 can beat an exact name too.** On 14 Nov, for "cobalt tools", codestorm's "Cobalt Tools" (exact name and slug, health 80, 146 active projects) was #5 under four "Cobalt Tools …" listings that only start with the query, all at exactly 100 (60, 11, 4 and 3 active projects). For "new api", two unscored listings named exactly "New API" sat at #3 and #4 under "new-api-template" (tier 2, 100, 3 active projects) and our tagline listing (tier 1, 100, 2 active projects). The one-word cases still put the exact name first: "outline" as above, and "sillytavern", where exact names at 92, 88 and 75 rank above three tier-1 listings at 100. So an exact name is a safe gain only when the template is at exactly 100, or the query is one word.
   - **The category is searched too, as a low tier.** Checked on 15 Nov against the catalogue embedded in railway.com/deploy (name, description, slug and category for about 7,800 listings). "analytics" returns 578 results, and 377 of them have the word in none of name, description or slug: every one is in the Analytics category. The same holds for "bots" (199 of 245, all Bots), "automation" (466 of 600), "storage" (493 of 600), "queues", "blogs", "authentication", "starters" and "other", and it works on word starts like the other fields ("observ" brings 251 Observability listings, "ml" brings 656 from AI/ML). A control word that is no category, "ssh", returns nothing without the word. Category-only matches rank below every name match and then follow health and active deploys, so they show from #3 on "bots" (two name matches) and from #73 on "analytics".
   - **On a category word, name plus category beats name alone, and a generic slug gave no lift.** For "analytics" the first 40 results all have the word in the name and sit in the Analytics category; name matches from other categories follow at #41 to #47, including Metabase at 100 with 55 projects below unscored listings with none; Umami (100, 4,233 projects, word only in the slug) is #48. Our listing with the slug `analytics` is #36, between three other unscored listings of ours, and renaming it to exactly "Analytics" on 14 Nov did not bring it into the first 20 (its exact place was not read; the tools read 20 then). Every other generic slug of ours with the word in the name is #1. So the words that are category names (analytics, automation, bots, cms, storage, observability, authentication, blogs, queues, starters) are poor slug targets: hundreds of listings match them and the slug tier did not show.
   - Examples:
@@ -126,9 +126,9 @@ Corrected 3 Dec 2026, after the owner noticed templates at 70–74 ranking like 
 
 | Comparison, same tier | Ranks above |
 |---|---|
-| 70–74 vs an unscored listing with 0 active | 1 of 32 pairs |
-| 75–78 vs an unscored listing with 0 active | 27 of 28 |
-| 80–90 vs an unscored listing with 0 active | 121 of 147 (82%) |
+| 70–74 vs an unscored listing with 0 active projects | 1 of 32 pairs |
+| 75–78 vs an unscored listing with 0 active projects | 27 of 28 |
+| 80–90 vs an unscored listing with 0 active projects | 121 of 147 (82%) |
 | 70–74 vs a 75–99 rival | 3 of 19 |
 | 70–74 vs an under-70 rival | 15 of 23 |
 
@@ -144,7 +144,7 @@ Inside "name contains the words", the rule explains only 72–78% of pairs. That
 
 ## What doesn't move rank
 
-All of these were measured within tiers, with health and deploys held constant.
+All of these were measured within tiers, with health and active projects held constant.
 
 | Factor | Within-tier effect | Note |
 |---|---|---|
@@ -167,10 +167,10 @@ These figures cover keywords with demand where one of ours appears.
 - **Health.**
   - 36 are at exactly 100.
   - 18 are at 70–99.
-  - **118 are unscored**, usually because nothing of theirs is running.
+  - **118 are unscored**: no deploy of the last 31 days counts toward a score.
   - 11 are under 70.
 
-We simulated each fix with the rule: tier, then band, then active projects, against the current rivals. Estimated extra deploys per 90 days use the position curve. Rows from tiers 0–1 are reliable. Tier-2 rows are marked †.
+We simulated each fix with the rule: tier, then band, then active projects, against the current rivals. Estimated extra recent projects (per 90 days) use the position curve. Rows from tiers 0–1 are reliable. Tier-2 rows are marked †.
 
 | Keyword | Demand | Ours now | Health → 100 gives | Template, health, running |
 |---|---|---|---|---|
@@ -189,7 +189,7 @@ We simulated each fix with the rule: tier, then band, then active projects, agai
 | twenty crm | 265 | #5 | #2, +26 | Twenty CRM, 88, 4 |
 | firefox | 81 | #4 | #1, +17 | Firefox, **38**, 11 |
 
-Over all keywords, the tier 0–1 health fixes sum to about **1,800 deploys per 90 days**, or about 3,700 with the tier-2 rows. Keywords that share results are counted once per template.
+Over all keywords, the tier 0–1 health fixes sum to about **1,800 projects per 90 days**, or about 3,700 with the tier-2 rows. Keywords that share results are counted once per template.
 
 Size doesn't stop a template reaching exactly 100. The score covers at most the 25 most recent deploys, and only those made in the last 31 days: over 14 days Edge (578 running) and Linux Terminal (146) only took multiples of 4, while templates with fewer recent deploys take other fractions (Chromium 55, 58, 64). One broken deploy among the latest 25 costs 4 points until 25 newer ones replace it or it turns 31 days old, so a busy template can return to 100 within days and lose it again just as fast (Linux Terminal: 60 for weeks before its 30 Oct switch to a prebuilt image, 100 on 7 Nov, 96 from a deploy burst on 8 Nov). For ours with no deploy in the last 31 days, the first healthy one from someone else is the whole gap.
 
@@ -226,7 +226,7 @@ This matches the 5 Nov Twenty rename, which was reverted after "twenty crm" fell
 
 1. **Move templates to exactly 100.** Start with the table above: Hermes Agent Dashboard, Evolution API, Postiz and Twenty CRM. 96 and 80 rank the same, so a partial fix earns nothing until it reaches 100.
 2. **Rescue anything under 75 first** (70 until 3 Dec): Minecraft Server at 0, Firefox at 38, Chromium at 55, and since 9 Nov Claude Code at 50, Linux Desktop at 54 and Linux Desktop KDE at 50. Under 70, a template sits below unscored ones, and even an exact name doesn't save it.
-3. **Give unscored templates a score, through other people's deploys.** 118 of ours rank as unscored. Our own deploy doesn't count: tested 8–9 Nov (below), three held canaries left their templates unscored with 0 active projects for 29 hours. A score needs at least one active project made by someone else, and even that isn't always enough (7 of ours had 1–3 active and no score). So the lever is getting the first outside deploy (name, slug, description, README), not holding a canary.
+3. **Give unscored templates a score, through other people's deploys.** 118 of ours rank as unscored. Our own deploy doesn't start one: tested 8–9 Nov (below), three held canaries left their templates unscored with 0 active projects for 29 hours. A score needs a deploy someone else made in the last 31 days, so an active project alone isn't enough (7 of ours had 1–3 active projects and no score). So the lever is getting the first outside deploy (name, slug, description, README), not holding a canary.
 4. **Don't rename for search** unless the simulation for that template, across all its keywords, comes out positive. The slug can't change at all.
 
 ## Experiments, 8–9 November
@@ -266,18 +266,18 @@ What these add:
   - `hermes` was taken, and its tier 0 already held three templates: "Hermes" at 100 (16 running), Hermes Agent at 88 (239) and "Hermes" at 76 (1,403).
   - "evolution api", the query people type, has six exact-name templates led by one at 100 with 5,426 running. `evolution` would win only the bare word.
 
-- **Our own deploy doesn't give a score.** On 8 Nov 06:05–06:07 UTC we deployed `searxng-search`, `umami-web-analytics` and `wordpress-pro` from their published codes and held them, all passing. Through the last probe at 9 Nov 10:44 UTC (21 readings, 29 hours) all three stayed unscored with 0 active projects, and their ranks didn't move ("wordpress" #9, "wordpress pro" #2, "searxng" #2, "searxng search" #3, "umami" #7). Railway's project counts leave out the creator's own deploys, and so does the score. The canaries were deleted on 9 Nov.
+- **Our own deploy doesn't start a score.** On 8 Nov 06:05–06:07 UTC we deployed `searxng-search`, `umami-web-analytics` and `wordpress-pro` from their published codes and held them, all passing. Through the last probe at 9 Nov 10:44 UTC (21 readings, 29 hours) all three stayed unscored with 0 active projects, and their ranks didn't move ("wordpress" #9, "wordpress pro" #2, "searxng" #2, "searxng search" #3, "umami" #7). Railway's project counts leave out the creator's own deploys, and a score doesn't start from them. On a template that already has a score they do count while they run (measured 11 Dec on two of our templates). The canaries were deleted on 9 Nov.
 
 Still running:
 
 - **"Linux" stays undeployed until ~10 Nov 14:00 UTC.** The own-deploy question it was meant to answer is settled above, so no owner deploy is needed.
-- **14 days organic after that.** Compare Linux's deploys with Linux Terminal's previous 14 days to see whether it adds deploys or takes them from Linux Terminal.
+- **14 days organic after that.** Compare Linux's new projects with Linux Terminal's previous 14 days to see whether it adds new projects or takes them from Linux Terminal.
 
 ## Limits
 
 - **Ranking order** comes from one day's snapshot, so the rule describes the current ranker. It explains tiers 0–1 almost fully and tiers 2–5 only loosely.
 - **Causal evidence** comes only from the 11-day panel (84 series), the Twenty rename and the LibreOffice rename. Everything else is cross-sectional.
-- **Demand** counts deploys of what a keyword returns, not searches. Results for "word" were WordPress deploys, for example.
+- **Demand** counts the recent projects of what a keyword returns, not searches. Results for "word" were WordPress projects, for example.
 - **Simulated gains** assume rivals stand still and that our running count stays the same.
 - **The fallback rule** for multi-word queries is still unknown.
 

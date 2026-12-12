@@ -316,7 +316,8 @@ function Held({
       key: `health-${t.templateId}`,
       text: (
         <>
-          {jump(t)} deploy health {t.health?.toFixed(0)}%, {fmtNum(t.running ?? t.activeProjects)} running
+          {jump(t)} deploy health {t.health?.toFixed(0)}%,{" "}
+          {t.running != null ? `${fmtNum(t.running)} running` : `${fmtNum(t.activeProjects)} active projects`}
         </>
       ),
     });
@@ -432,7 +433,7 @@ function Held({
           </ul>
         ) : (
           <p>
-            Every deployed template is over 50% deploy health and over the {SUPPORT_BONUS_THRESHOLD}%
+            Every template in use is over 50% deploy health and over the {SUPPORT_BONUS_THRESHOLD}%
             support-bonus line.
           </p>
         )}

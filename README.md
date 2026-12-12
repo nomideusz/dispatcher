@@ -80,20 +80,40 @@ attributed.
 
 ### What Railway's counts mean
 
-Railway reuses "active" and "deploys" for different things; the dashboard's
-funnel card explains them in place. Checked against live data:
+Railway reuses "active" and "deploys" for different things, so Dispatcher
+gives each count one name and uses it everywhere: the pages, the API, the
+skills and these docs. The funnel card on Patterns explains them in place.
+Checked against live data:
 
 - **Deployments** (`templateMetrics.totalDeployments`, the metrics page's
   "Deployments"): every deploy, the author's own tests and redeploys into
-  existing projects included. Only goes up.
-- **Projects** (`Template.projects`, the public page's "Total deploys"):
+  existing projects included. Only goes up, and Railway refreshes it about
+  once a day. `deployments90` is the part made in the last 90 days.
+  **Redeploys** are the deployments of a period beyond its new projects.
+- **Projects** (`Template.projects`, the public page's "Total Projects"):
   projects other users created from the template. Close to all time: a
   stopped project stays in it, but Railway now and then takes one out, so
-  the count can dip.
-- **Active projects** (`Template.activeProjects`): those projects still live.
+  the count can dip. **New projects** are its rise over a period.
+- **Recent projects** (`Template.recentProjects`, the public page's "Recent
+  Projects"): projects created in the last 90 days. Search demand, the
+  Candidates page and the Research page count these.
+- **Active projects** (`Template.activeProjects`, the public page's "Active
+  Projects"): those projects still up. Search sorts by it inside a health
+  band.
 - **Running** (`templateMetrics.activeDeployments`, the metrics page's
   "Active"): running service instances, not projects, so a four-service
-  project counts up to four.
+  project counts up to four. "Running" as a column, "running instances" in
+  a sentence.
+- **Services**: the services a template defines, from its config.
+- **Health** (`Template.health`, the public page's "Deployment Success
+  Rate", "% success on recent deploys"): of the deploys made in the last 31
+  days, the latest 25 at most, the share that is up now. It counts none of
+  the figures above: a template can have 71 running instances and a score
+  built on one deploy.
+
+A **deploy** is one deploy event. It is never used for a project, a running
+instance or the Deployments total, and "active" never stands alone: it is
+either Active projects or Running.
 
 Running is the headline wherever Dispatcher judges live use (the docket, the
 scatter, $/running, the held tray): a running service is what earns, it agrees
@@ -103,8 +123,8 @@ with the invoice counts far better than active projects, and a project can stay
 `/api/analytics/timeline?days=N` buckets all of it by UTC day: kickback and
 new projects from snapshot deltas (plus credit payouts from before tracking
 began), the latest counts per day (null where the collector has no sample),
-and per template the last deploy, first and last paid dates, and a day-by-day
-activity list.
+and per template the latest new project (`lastDeployAt`), first and last paid
+dates, and a day-by-day activity list.
 
 Background collection, auto-withdraw, weekly summaries, and notification delivery assume the app runs as a single process. Running multiple replicas can duplicate cron work and notifications.
 

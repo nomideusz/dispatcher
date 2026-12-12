@@ -270,13 +270,13 @@ type workspaceTemplate struct {
 	// payout attribution reads this one.
 	TotalPayout float64 `json:"totalPayout"`
 	// Projects, RecentProjects and ActiveProjects count Railway projects
-	// deployed from the template (all time, last 90 days, still running).
+	// made from the template (all time, last 90 days, still up).
 	// Projects is not strictly cumulative: Railway now and then takes a
 	// project out of it, so it can fall by one and rise again.
 	// These are the counts Railway shows for a template; templateMetrics'
-	// totalDeployments/activeDeployments run roughly 1.5–3× higher (they
-	// count something else — deploy events or services) and must not be
-	// labelled as projects.
+	// totalDeployments/activeDeployments run roughly 1.5–3× higher (the
+	// first counts every deploy, the second running service instances) and
+	// must not be labelled as projects.
 	Projects       int64 `json:"projects"`
 	RecentProjects int64 `json:"recentProjects"`
 	ActiveProjects int64 `json:"activeProjects"`
@@ -287,8 +287,8 @@ type workspaceTemplate struct {
 	Health *float64 `json:"health"`
 	// SerializedConfig is read for its service count, which is what lets
 	// the two "active" figures be compared (templateMetrics'
-	// activeDeployments looks like it counts running services, the
-	// templates page counts projects), and for each service's pinned image
+	// activeDeployments counts running service instances, the templates
+	// page counts projects), and for each service's pinned image
 	// (see upgrades.go).
 	SerializedConfig struct {
 		Services map[string]json.RawMessage `json:"services"`

@@ -41,20 +41,20 @@ export function TemplateFunnel({
       value: projects,
       color: "var(--chart-3)",
       of: pct(projects, deployments) + " of deployments",
-      text: "Projects other people created from your templates, by Railway's count. Close to all time: now and then Railway takes one out, so it can dip. Railway's template page calls this “Total deploys”.",
+      text: "Projects other people created from your templates, by Railway's count. Close to all time: now and then Railway takes one out, so it can dip. Railway's template page calls this “Total Projects”.",
     },
     {
       label: "Active projects",
       value: active,
       color: "var(--chart-3)",
       of: pct(active, projects) + " of projects",
-      text: "Those projects still live today. A project that stops leaves this count but stays in Projects.",
+      text: "Those projects still up today, Railway's “Active Projects”. A project that stops leaves this count but stays in Projects. Search sorts by it.",
     },
     {
       label: "Paying",
       value: payers,
       color: "var(--chart-1)",
-      of: payers != null ? pct(payers, active) + " of active" : null,
+      of: payers != null ? pct(payers, active) + " of active projects" : null,
       text: "Deployers whose invoice paid you kickback in the last 30 days. Kickback is 15% of what they pay, +10% while support health is 80% or more.",
     },
   ];
@@ -95,7 +95,7 @@ export function TemplateFunnel({
             , <span className="text-foreground">{fmtUsd(earned / payers)}</span> per payer
           </>
         ) : null}
-        . <span className="text-foreground">{fmtNum(running)}</span> service instances running,
+        . <span className="text-foreground">{fmtNum(running)}</span> running instances,
         the best read of live use: they agree with the invoices far better than active projects.
         {edge?.running ? ` That leaves out ${shortName(edge.name)}'s ${fmtNum(edge.running)}; the counts above include it.` : ""}
       </p>
@@ -116,16 +116,23 @@ export function TemplateFunnel({
           <div>
             <dt className="font-medium text-foreground">Running · {fmtNum(running)}</dt>
             <dd>
-              Railway&apos;s metrics page calls this “Active”, but it counts running services, not
-              projects. A four-service project counts up to four; a crashed or removed service
-              counts zero.
+              Running instances. Railway&apos;s metrics page calls this “Active”, but it counts
+              services that are up, not projects. A four-service project counts up to four; a
+              crashed or removed service counts zero.
             </dd>
           </div>
           <div>
-            <dt className="font-medium text-foreground">“Activated”, “Recent projects”</dt>
+            <dt className="font-medium text-foreground">Recent projects</dt>
             <dd>
-              “Activated” isn&apos;t a Railway term. “Recent projects” are projects created in the
-              last 90 days.
+              Projects created in the last 90 days, Railway&apos;s “Recent Projects”. New projects
+              are the ones Dispatcher saw arrive in a range.
+            </dd>
+          </div>
+          <div>
+            <dt className="font-medium text-foreground">Health</dt>
+            <dd>
+              Railway&apos;s “Deployment Success Rate”: of the deploys made in the last 31 days, the
+              latest 25 at most, the share that is up now. It counts none of the figures above.
             </dd>
           </div>
         </dl>

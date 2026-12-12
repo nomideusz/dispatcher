@@ -17,7 +17,7 @@ import { fmtDay, fmtNum, fmtUsd, fmtUsdTick, shortNames } from "~/lib/format";
 import type { TimelineTemplate } from "~/queries/analytics";
 
 /** log10(1 + v): a log axis that still has a place for zero. Templates
- * span 0 to 1,000 projects and $0 to $100, most of them under 20 and $10;
+ * span 0 to 1,000 running instances and $0 to $100, most of them under 20 and $10;
  * on this scale each decade gets the same room. */
 const f = (v: number) => Math.log10(1 + v);
 const NICE = [0, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
@@ -220,7 +220,7 @@ export function TemplateScatter({
       </ChartContainer>
       <p className="text-xs text-muted-foreground">
         {fmtNum(earning.length)} templates earned in the last 30 days, {fmtNum(above)} of them $1+ per
-        running instance. {fmtNum(idle.length)} have services running but earned nothing (bottom row)
+        running instance. {fmtNum(idle.length)} have instances running but earned nothing (bottom row)
         {hidden > 0 ? `; ${fmtNum(hidden)} with neither are hidden` : ""}. Both axes are logarithmic. Click a dot
         to open its row on Templates.
         {edge?.running ? ` Running leaves out ${name(edge.name)}'s ${fmtNum(edge.running)}, as everywhere on this page.` : ""}

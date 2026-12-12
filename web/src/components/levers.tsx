@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { Fig, Section } from "~/components/page";
 import { best, kindLabel, segmentsOf, sizeLabel } from "~/components/what-to-publish";
 import { ageDays, earned30, EDGE_CODE, FAIR_CHANCE_DAYS, HEALTH_FLOOR, notTakenUp, stoppedPaying } from "~/lib/catalog";
-import { FIX_TEST_DEPLOYS, readHealth } from "~/lib/health";
+import { FIX_TEST_PROJECTS, readHealth } from "~/lib/health";
 import { fmtNum, fmtUsd, shortName, shortNames } from "~/lib/format";
 import type { HealthSeries, TimelineResponse, TimelineTemplate } from "~/queries/analytics";
 import type { Candidates } from "~/queries/candidates";
@@ -14,7 +14,7 @@ import type { ServiceUpgrade } from "~/queries/upgrades";
  * older ones are past the launch bump. */
 const FRESH_FROM = 30;
 const FRESH_TO = 90;
-/** Search positions past this take a small share of a keyword's deploys. */
+/** Search positions past this take a small share of a keyword's recent projects. */
 const TOP = 3;
 
 type Lever = {
@@ -67,13 +67,13 @@ export function Levers({
   const notTaken = templates.filter((t) => notTakenUp(t, nowMs));
 
   // Health: money on earners below the floor, and use on the rest of them.
-  // A fix already pushed stays low until deployers take the update, so
-  // those are named apart: they need waiting, not work.
+  // A fix already pushed stays low until deploys made after it enter the
+  // score, so those are named apart: they need waiting, not work.
   const sick = templates.filter((t) => t.health != null && t.health < HEALTH_FLOOR && t.code !== EDGE_CODE);
   const sickEarning = sick.filter((t) => earned(t) > 0).sort(byEarned);
   const sickOpen = sickEarning.filter((t) => !t.fixedOn);
-  // A fix shows only in deploys made after it, so the deploys since decide
-  // whether it is still untested or didn't hold.
+  // A fix shows only in deploys made after it, so the new projects since
+  // decide whether it is still untested or didn't hold.
   const sickFixed = sickEarning.filter((t) => t.fixedOn);
   const fixState = (...states: ("untested" | "fellSinceFix" | "notHeld")[]) =>
     health ? sickFixed.filter((t) => states.some((s) => readHealth(t, health)?.state === s)) : [];
@@ -102,9 +102,9 @@ export function Levers({
   const slipped = keywords.filter((k) => k.prevBest != null && (k.best == null || k.best > k.prevBest)).length;
   const share = (pos: number) => search?.curve.find((c) => c.position === pos)?.share;
 
-  // Listings: apps we publish where others' templates take most deploys
-  // (the Candidates page's Behind view). The sum counts each app's own
-  // deploys only: similar names overlap, so adding theirs counts twice.
+  // Listings: apps we publish where others' templates take most recent
+  // projects (the Candidates page's Behind view). The sum counts each app's
+  // own only: similar names overlap, so adding theirs counts twice.
   const losing = (candidates?.groups ?? [])
     .filter((g) => g.ours.length > 0 && g.ourRecent * 2 < g.recent + g.similarRecent)
     .map((g) => ({ g, total: g.recent, lost: Math.max(0, g.recent - g.ourRecent) }))
@@ -137,7 +137,7 @@ export function Levers({
               <Fig>{fmtUsd(sickFixed.reduce((s, t) => s + earned(t), 0))}</Fig>) have a fix pushed
               {health && (
                 <>
-                  : <Fig>{fmtNum(fixUntested.length)}</Fig> with under {FIX_TEST_DEPLOYS} new deploys since, so it can&apos;t be
+                  : <Fig>{fmtNum(fixUntested.length)}</Fig> with under {FIX_TEST_PROJECTS} new projects since, so it can&apos;t be
                   judged yet
                   {fixNotHeld.length > 0 &&
                     `, and ${list(fixNotHeld.slice(0, 3).map((t) => name(t.name)))} with enough to say the fix didn't hold`}
@@ -186,7 +186,7 @@ export function Levers({
       unit: `keywords where ours ranks below #${TOP} or dropped out`,
       evidence: (
         <>
-          Biggest by deploys in 90 days:{" "}
+          Biggest by recent projects:{" "}
           {weakTop.length
             ? list(weakTop.map((k) => `${k.query} ${k.best == null ? "gone" : `#${k.best}`} (${fmtNum(k.demand)})`))
             : "none"}
@@ -194,7 +194,7 @@ export function Levers({
           {share(1) != null && share(TOP + 1) != null && (
             <>
               {" "}
-              #1 takes <Fig>{pct(share(1)!)}</Fig> of a keyword&apos;s deploys, #{TOP + 1} <Fig>{pct(share(TOP + 1)!)}</Fig>.
+              #1 takes <Fig>{pct(share(1)!)}</Fig> of a keyword&apos;s recent projects, #{TOP + 1} <Fig>{pct(share(TOP + 1)!)}</Fig>.
             </>
           )}
         </>
@@ -208,10 +208,10 @@ export function Levers({
       figure: candidates ? fmtNum(toRivals) : null,
       failed: failed.candidates,
       pending: !candidates,
-      unit: "deploys in 90 days went to rivals' listings of apps we publish",
+      unit: "recent projects went to rivals' listings of apps we publish",
       evidence: (
         <>
-          <Fig>{fmtNum(losing.length)}</Fig> apps where others take most of the deploys
+          <Fig>{fmtNum(losing.length)}</Fig> apps where others take most of the recent projects
           {losing.length > 0 &&
             `: ${list(losing.slice(0, 3).map(({ g, total }) => `${g.key} ${fmtNum(g.ourRecent)} of ${fmtNum(total)}`))}`}
           .
@@ -283,7 +283,7 @@ export function Levers({
     <Section
       id="levers"
       title="Where the next hour goes"
-      text="Each lever on the catalog and what is at stake in it. The figures are in their own units, money, deploys or keywords, so weigh them rather than rank them."
+      text="Each lever on the catalog and what is at stake in it. The figures are in their own units, money, projects or keywords, so weigh them rather than rank them."
     >
       <div className="divide-y border-y">
         {levers.map((l) => (

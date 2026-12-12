@@ -8,10 +8,10 @@ export const HEALTH_FALL = 5;
 /** New projects a fix needs before it can be judged: health reads the state
  * of deploys already made, which a push doesn't redeploy, so a fix to the
  * image shows only in deploys made after it. */
-export const FIX_TEST_DEPLOYS = 5;
+export const FIX_TEST_PROJECTS = 5;
 /** New projects in the stretch at or under which a fall is the deploys
  * already in the score, not the new ones. */
-const FEW_DEPLOYS = 2;
+const FEW_PROJECTS = 2;
 /** Days a deploy stays in the score. Railway's "success on recent deploys"
  * counts the deploys made in the last 31 days, the latest SCORED_DEPLOYS at
  * most, and reads each one's state now. The instances running don't enter
@@ -140,9 +140,9 @@ export function readHealth(t: TimelineTemplate, series: HealthSeries): HealthRea
 
   const falling = change != null && change <= -HEALTH_FALL;
   const low = t.health < HEALTH_FLOOR;
-  const untested = fix?.newSince != null && fix.newSince < FIX_TEST_DEPLOYS;
+  const untested = fix?.newSince != null && fix.newSince < FIX_TEST_PROJECTS;
   const state: HealthState =
-    untested && fix!.newSince! <= FEW_DEPLOYS && fix!.healthThen != null && t.health <= fix!.healthThen - HEALTH_FALL
+    untested && fix!.newSince! <= FEW_PROJECTS && fix!.healthThen != null && t.health <= fix!.healthThen - HEALTH_FALL
       ? // Next to no new deploys since to have moved it, so the fall is
         // deploys made before the fix, which it didn't reach.
         "fellSinceFix"
@@ -163,7 +163,7 @@ export function readHealth(t: TimelineTemplate, series: HealthSeries): HealthRea
  * none arrived. A fall with many new projects can still be the deploys
  * already counted, if the hours it fell in had none. */
 export const scoredToBlame = (r: Pick<HealthRead, "newProjects" | "changeWithNew" | "changeWithout">) =>
-  (r.newProjects ?? 0) <= FEW_DEPLOYS || r.changeWithout < r.changeWithNew;
+  (r.newProjects ?? 0) <= FEW_PROJECTS || r.changeWithout < r.changeWithNew;
 
 /** Most of the points lost in quiet hours came as deploys turned
  * SCORE_WINDOW_DAYS old: healthy ones left the count while failing ones
@@ -198,7 +198,7 @@ export const onWatch = (r: HealthRead) => r.now < HEALTH_FLOOR || (r.change != n
 export const isFast = (r: HealthRead) => r.fillDays != null && r.fillDays <= SLOW_FILL_DAYS;
 
 /** Off exactly 100 while still fast: the cheapest health to win back, and
- * the last stage before a lost rank slows deploys and the score rests on
+ * the last stage before a lost rank slows new projects and the score rests on
  * the few made in the last SCORE_WINDOW_DAYS days. */
 export const isFixable = (r: HealthRead) => r.now < 100 && isFast(r);
 

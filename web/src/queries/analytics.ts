@@ -20,7 +20,7 @@ export interface TimelinePoint {
   running: number | null;
   /** Microsoft Edge's part of running, so a chart can leave its surge out. */
   edgeRunning: number | null;
-  /** Published templates with any project ever, with a live project, and
+  /** Published templates with any project ever, with an active project, and
    * with kickback in Railway's trailing 30 days (null before Railway
    * reported it), at the day's last sample; null on a day without one. */
   deployedTemplates: number | null;
@@ -48,8 +48,8 @@ export interface TimelineTemplate {
    * pick, set by hand; "" until marked. */
   origin: Origin | "";
   /** The day a health fix was pushed (YYYY-MM-DD), recorded with
-   * dispatcherctl fixed; "" when none was. Health lags a fix until deployers
-   * take the update. */
+   * dispatcherctl fixed; "" when none was. Health lags a fix until deploys
+   * made after it enter the score. */
   fixedOn: string;
   /** When the fix went out (ISO, UTC), if known: recorded on its own day or
    * given as a time; null when only the day is. */
@@ -64,11 +64,13 @@ export interface TimelineTemplate {
   firstSeenAt: string;
   services: number;
   /** Projects other users created from the template (the public page's
-   * "Total deploys"); activeProjects are the ones still live. */
+   * "Total Projects"); activeProjects are the ones still up (its "Active
+   * Projects"). */
   projects: number;
   activeProjects: number;
   running: number | null;
-  /** templateMetrics.totalDeployments: every deploy, the author's included. */
+  /** Deployments (templateMetrics.totalDeployments): every deploy, redeploys
+   * and the author's own included. */
   deployments: number | null;
   /** Deploy health and support health, 0–100. Support health of 80+ earns
    * the +10% kickback bonus; null (no threads to grade) counts as healthy. */
@@ -135,7 +137,7 @@ export interface MetricChange {
 export interface ProjectPoint {
   sampledAt: string;
   projects: number;
-  /** Projects deployed in the 90 days before the sample. */
+  /** Recent projects: made in the 90 days before the sample. */
   recentProjects: number;
   activeProjects: number;
   /** Running instances; null on samples taken before metrics were collected. */
@@ -144,8 +146,8 @@ export interface ProjectPoint {
   health: number | null;
   /** Lifetime kickback in dollars as of the sample. */
   kickback: number;
-  /** Every deploy so far, redeploys into existing projects included; null on
-   * a sample without metrics. */
+  /** Deployments: every deploy so far, redeploys into existing projects
+   * included; null on a sample without metrics. */
   deployments: number | null;
   /** A project arrived 31 days before this sample, give or take the hour:
    * its deploy leaves the score here, so a health move with no new project
@@ -275,8 +277,8 @@ export interface VerdictsResponse {
   templates: TemplateVerdict[];
 }
 
-/** Every template's health day by day, beside its project and deploy
- * counts: each array lines up with `days`, null where the day has no sample
+/** Every template's health day by day, beside its projects and
+ * deployments: each array lines up with `days`, null where the day has no sample
  * or no score. */
 export interface HealthSeries {
   days: string[];
@@ -284,7 +286,7 @@ export interface HealthSeries {
     templateId: string;
     health: (number | null)[];
     projects: (number | null)[];
-    /** Every deploy so far, redeploys included; Railway updates it about once a day. */
+    /** Deployments: every deploy so far, redeploys included; Railway updates it about once a day. */
     deployments: (number | null)[];
     /** Each day's lowest scored health: the floor of a score that swings. */
     low: (number | null)[];
@@ -333,14 +335,14 @@ export interface Recovery {
   heldUntil: string | null;
   /** Projects created from the low to the return. */
   newProjects: number;
-  /** Projects running it at the return: with one or two, the score is a
-   * few people's services and the way back is mostly what they did. */
+  /** Active projects at the return: with one or two, the score is a few
+   * people's deploys and the way back is mostly what they did. */
   activeProjects: number;
   /** The recorded fix and upgrade days, when they fall in the dip. */
   fixedOn?: string;
   upgradedOn?: string;
-  /** The deploy count rose after the push and close to the return (from 6 h
-   * before it to a day after, as Railway reports deploys in a daily batch).
+  /** Deployments rose after the push and close to the return (from 6 h
+   * before it to a day after, as Railway reports them in a daily batch).
    * An untaken push gets no credit. */
   fixTaken: boolean;
   upgradeTaken: boolean;

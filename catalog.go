@@ -17,7 +17,7 @@ type catalogTemplate struct {
 	Kind        string     `json:"kind"`
 	PublishedAt *time.Time `json:"publishedAt"`
 	// Projects and ActiveProjects are Railway's public counts: projects
-	// other users started from the template, and those still live.
+	// other users made from the template, and those still up.
 	Projects       int64 `json:"projects"`
 	ActiveProjects int64 `json:"activeProjects"`
 }

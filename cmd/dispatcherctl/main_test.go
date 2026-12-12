@@ -322,6 +322,21 @@ func TestParseCommandKind(t *testing.T) {
 	if err != nil || cmd.method != http.MethodPut || cmd.path != "/api/candidates/open%20webui" || cmd.body != `{"note":"Exact name free at 100","status":"shortlist"}` {
 		t.Fatalf("candidate command = %+v, %v", cmd, err)
 	}
+	cmd, err = parseCommand([]string{"note", "--topic", "Search", "finding", "Slug test"}, &bytes.Buffer{})
+	if err != nil || cmd.method != http.MethodPost || cmd.path != "/api/research/notes" || cmd.body != `{"kind":"finding","status":"","title":"Slug test","topic":"Search"}` {
+		t.Fatalf("note command = %+v, %v", cmd, err)
+	}
+	noteText := filepath.Join(t.TempDir(), "note.md")
+	if err := os.WriteFile(noteText, []byte("text"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd, err = parseCommand([]string{"note", "--id", "7", "--keep-date", "--status", "settled", "--body", noteText, "finding", "Slug test"}, &bytes.Buffer{})
+	if err != nil || cmd.method != http.MethodPut || cmd.path != "/api/research/notes/7" || cmd.body != `{"body":"text","keepDate":true,"kind":"finding","status":"settled","title":"Slug test","topic":""}` {
+		t.Fatalf("note edit keeping the date = %+v, %v", cmd, err)
+	}
+	if _, err = parseCommand([]string{"note", "--keep-date", "finding", "Slug test"}, &bytes.Buffer{}); err == nil {
+		t.Fatal("note accepted --keep-date without --id")
+	}
 	cmd, err = parseCommand([]string{"upgraded", "1c1b713d-16dc", "2026-11-07"}, &bytes.Buffer{})
 	if err != nil || cmd.path != "/api/templates/1c1b713d-16dc/upgraded" || cmd.body != `{"upgraded":"2026-11-07"}` {
 		t.Fatalf("upgraded command = %+v, %v", cmd, err)

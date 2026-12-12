@@ -166,6 +166,23 @@ func TestResearchNotesAndWatchAPI(t *testing.T) {
 	if len(list.Notes) != 1 || list.Notes[0].Status != "settled" || list.Notes[0].Body != "done" || len(list.Docs) == 0 {
 		t.Errorf("list = %+v", list)
 	}
+	// A wording fix keeps the note's date; any other edit moves it.
+	edited := list.Notes[0].UpdatedAt
+	if rec := do("PUT", id, `{"kind":"finding","topic":"Health","status":"open","title":"Slug check","body":"reworded","keepDate":true}`); rec.Code != http.StatusOK {
+		t.Fatalf("update keeping the date = %d %s", rec.Code, rec.Body)
+	}
+	json.Unmarshal(do("GET", "/api/research", "").Body.Bytes(), &list)
+	if n := list.Notes[0]; !n.UpdatedAt.Equal(edited) || n.Kind != "finding" || n.Topic != "Health" || n.Status != "open" || n.Title != "Slug check" || n.Body != "reworded" {
+		t.Errorf("after an edit keeping the date = %+v, want every field changed and updatedAt still %v", n, edited)
+	}
+	time.Sleep(2 * time.Millisecond)
+	if rec := do("PUT", id, `{"kind":"finding","topic":"Health","status":"open","title":"Slug check","body":"more"}`); rec.Code != http.StatusOK {
+		t.Fatalf("update = %d %s", rec.Code, rec.Body)
+	}
+	json.Unmarshal(do("GET", "/api/research", "").Body.Bytes(), &list)
+	if n := list.Notes[0]; !n.UpdatedAt.After(edited) || n.Body != "more" {
+		t.Errorf("after a plain edit = %+v, want updatedAt after %v", n, edited)
+	}
 	if rec := do("DELETE", id, ""); rec.Code != http.StatusOK {
 		t.Errorf("delete = %d", rec.Code)
 	}

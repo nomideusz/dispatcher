@@ -203,6 +203,10 @@ type researchNoteInput struct {
 	Status string `json:"status"`
 	Title  string `json:"title"`
 	Body   string `json:"body"`
+	// KeepDate leaves an edited note's date alone. For a wording fix: the
+	// notebook lists notes by their last edit, and renaming a count in a
+	// month-old finding doesn't make the finding new.
+	KeepDate bool `json:"keepDate"`
 }
 
 func (in *researchNoteInput) clean() error {
@@ -283,8 +287,17 @@ func handleUpdateResearchNote(db *gorm.DB) http.HandlerFunc {
 			return
 		}
 		note.Kind, note.Topic, note.Status, note.Title, note.Body = in.Kind, in.Topic, in.Status, in.Title, in.Body
-		note.UpdatedAt = time.Now().UTC()
-		if err := db.WithContext(ctx).Save(&note).Error; err != nil {
+		var err error
+		if in.KeepDate {
+			// UpdateColumns writes only these columns; Save would set updated_at.
+			err = db.WithContext(ctx).Model(&note).UpdateColumns(map[string]any{
+				"kind": note.Kind, "topic": note.Topic, "status": note.Status, "title": note.Title, "body": note.Body,
+			}).Error
+		} else {
+			note.UpdatedAt = time.Now().UTC()
+			err = db.WithContext(ctx).Save(&note).Error
+		}
+		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}

@@ -400,7 +400,9 @@ Other commands:
   note [flags] KIND TITLE  Add a research note: finding, experiment,
                            observation or idea. Flags: --topic TEXT,
                            --status open|running|settled|dropped,
-                           --body FILE (markdown), --id N edits note N instead
+                           --body FILE (markdown), --id N edits note N instead,
+                           --keep-date with --id leaves its edited date alone
+                           (for a wording fix)
   watch WORKSPACE_ID [NOTE]
                            Watch a creator on the Research page, with why
   unwatch WORKSPACE_ID     Stop watching a creator
@@ -474,13 +476,20 @@ func parseNote(args []string, stderr io.Writer) (command, error) {
 	status := fs.String("status", "", "open, running, settled or dropped")
 	bodyPath := fs.String("body", "", "markdown file with the note's text")
 	id := fs.Int("id", 0, "edit this note instead of adding one")
+	keepDate := fs.Bool("keep-date", false, "with --id: leave the note's edited date alone (a wording fix)")
 	if err := fs.Parse(args); err != nil {
 		return command{}, err
 	}
 	if fs.NArg() != 2 {
 		return command{}, fmt.Errorf("note requires a kind (finding, experiment, observation or idea) and a title, after any flags")
 	}
-	body := map[string]string{"kind": fs.Arg(0), "title": fs.Arg(1), "topic": *topic, "status": *status}
+	if *keepDate && *id <= 0 {
+		return command{}, fmt.Errorf("--keep-date goes with --id: a new note has no date to keep")
+	}
+	body := map[string]any{"kind": fs.Arg(0), "title": fs.Arg(1), "topic": *topic, "status": *status}
+	if *keepDate {
+		body["keepDate"] = true
+	}
 	if *bodyPath != "" {
 		data, err := os.ReadFile(*bodyPath)
 		if err != nil {

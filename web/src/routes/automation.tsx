@@ -17,7 +17,7 @@ const JOBS = [
   ["scout", "Scout", "Daily 06:00", "New apps and the app-store backlog → proposals"],
   ["monitor", "Monitor", "Daily 06:30", "Read-only routine check"],
   ["build", "Build", "Daily 07:15", "Candidates → tested, approved drafts"],
-  ["publish", "Publish", "Every 2 h at :40", "Approved drafts → live templates"],
+  ["publish", "Publish", "When a slot frees", "Approved drafts → live templates, 3 a day at most; also checked every 6 h from 00:40"],
   ["upgrades", "Upgrades", "Mondays 09:30", "Upgrade queue report"],
   ["recheck", "Recheck", "Sundays 05:00", "Old skips whose reason may have changed"],
 ] as const;

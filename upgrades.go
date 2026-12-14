@@ -925,6 +925,10 @@ func checkTemplateUpgrades(db *gorm.DB) error {
 	if err := replaceServiceImages(db, rows); err != nil {
 		return err
 	}
+	// The upgrade rows are in either way: this one only loses its own flag.
+	if err := checkArchivedRepos(ctx, db, token, workspaceID); err != nil {
+		log.Printf("archived check: %v", err)
+	}
 	log.Printf("upgrade check: %d services across %d templates, %d repositories", len(rows), len(templates), len(cache))
 	return nil
 }
@@ -1082,6 +1086,9 @@ type upgradeRow struct {
 	// UpgradedOn is the day its pins last moved (see TemplateUpgrade),
 	// empty when no move has been seen or recorded.
 	UpgradedOn string `json:"upgradedOn"`
+	// Archived names the template's archived upstream repositories
+	// (owner/name, comma-separated), empty when none is (see ArchivedRepo).
+	Archived string `json:"archived"`
 }
 
 // upgradeRows lists every checked service with its template's latest
@@ -1103,11 +1110,14 @@ func upgradeRows(db *gorm.DB) ([]upgradeRow, error) {
 		       COALESCE(si.major, '') AS major, COALESCE(si.ha, '') AS ha,
 		       COALESCE(si.ha_block, '') AS ha_block, COALESCE(si.error, '') AS error,
 		       l.name, l.code, l.status, l.earnings_last30_days, l.active_deployments AS running_instances,
-		       COALESCE(u.reason, '') AS urgent, COALESCE(up.upgraded_on, '') AS upgraded_on
+		       COALESCE(u.reason, '') AS urgent, COALESCE(up.upgraded_on, '') AS upgraded_on,
+		       COALESCE(ar.repos, '') AS archived
 		FROM service_images si
 		FULL JOIN latest l ON l.template_id = si.template_id
 		LEFT JOIN template_urgents u ON u.template_id = COALESCE(si.template_id, l.template_id)
 		LEFT JOIN template_upgrades up ON up.template_id = COALESCE(si.template_id, l.template_id)
+		LEFT JOIN (SELECT template_id, string_agg(repo, ', ' ORDER BY repo) AS repos FROM archived_repos GROUP BY template_id) ar
+			ON ar.template_id = COALESCE(si.template_id, l.template_id)
 		WHERE si.template_id IS NOT NULL OR l.sampled_at = (SELECT max(sampled_at) FROM template_snapshots)
 		ORDER BY CASE WHEN u.reason IS NOT NULL THEN 0 WHEN si.behind IN ('minor', 'patch') THEN 1 ELSE 2 END,
 		         CASE WHEN u.reason IS NOT NULL THEN l.active_deployments END DESC NULLS LAST,

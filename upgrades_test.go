@@ -303,7 +303,7 @@ func TestUpgradeRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&ServiceImage{}, &TemplateSnapshot{}, &TemplateUrgent{}, &TemplateUpgrade{}); err != nil {
+	if err := db.AutoMigrate(&ServiceImage{}, &TemplateSnapshot{}, &TemplateUrgent{}, &TemplateUpgrade{}, &ArchivedRepo{}); err != nil {
 		t.Fatal(err)
 	}
 	old, now := time.Now().Add(-time.Hour), time.Now()
@@ -335,6 +335,8 @@ func TestUpgradeRows(t *testing.T) {
 
 	// Urgent templates lead by running instances, earning or not.
 	db.Create(&[]TemplateUrgent{{TemplateID: "busy", Reason: "auth bypass"}, {TemplateID: "free", Reason: "CVE"}})
+	// Two archived repositories must not double the template's rows.
+	db.Create(&[]ArchivedRepo{{TemplateID: "bare", Repo: "x/sdk"}, {TemplateID: "bare", Repo: "x/app"}})
 	if rows, err = upgradeRows(db); err != nil {
 		t.Fatal(err)
 	}
@@ -345,6 +347,9 @@ func TestUpgradeRows(t *testing.T) {
 	want = "[free/app/patch/Free busy/app/minor/Busy pinned/app/patch/Pinned pinned/db//Pinned bare//unchecked/Bare]"
 	if fmt.Sprint(got) != want || rows[0].Urgent != "CVE" || rows[2].Urgent != "" {
 		t.Errorf("upgradeRows with urgent = %v, want %v", got, want)
+	}
+	if rows[0].Archived != "" || rows[4].Archived != "x/app, x/sdk" {
+		t.Errorf("archived = %q and %q, want none and x/app, x/sdk", rows[0].Archived, rows[4].Archived)
 	}
 }
 

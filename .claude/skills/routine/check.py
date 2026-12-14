@@ -492,6 +492,10 @@ def show_proposals():
 
 def upgrade_queue(upgrades, n=15):
     """The queue per template, in the server's order: urgent, then behind by earnings."""
+    # A dead upstream never falls behind, so it would never show up below.
+    for u in {u["templateId"]: u for u in upgrades if u.get("archived")}.values():
+        print(f"  UPSTREAM ARCHIVED: {u['name']} ({u['archived']})  {u.get('runningInstances') or 0} running: "
+              "check whether it moved or ended; if it ended, propose a successor or unpublishing")
     by = {}
     for u in upgrades:
         if u.get("urgent") or u.get("behind") in ("patch", "minor", "floating") or u.get("major"):

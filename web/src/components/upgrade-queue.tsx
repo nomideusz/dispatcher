@@ -66,6 +66,9 @@ export function UpgradeQueue() {
   // The server puts urgent templates first, then behind ones by earnings,
   // so the first template behind is the one to upgrade next.
   const first = byTemplate(rows.filter(MATCHES.behind))[0];
+  // Shown whatever the filter: a dead upstream never falls behind, so no
+  // filter but All would hold it.
+  const archived = byTemplate(rows.filter((u) => u.archived));
 
   return (
     <div className="space-y-3">
@@ -106,6 +109,9 @@ export function UpgradeQueue() {
         </div>
       </div>
       {first && <FirstUp group={first} name={names(first[0].name ?? first[0].templateId)} />}
+      {archived.map((g) => (
+        <ArchivedUp key={g[0].templateId} u={g[0]} name={names(g[0].name ?? g[0].templateId)} />
+      ))}
       {refresh.isError && (
         <p className="text-xs text-(--viz-critical)">Re-check failed: {refresh.error.message}</p>
       )}
@@ -252,6 +258,33 @@ function FirstUp({ group, name }: { group: ServiceUpgrade[]; name: string }) {
           </span>
         )
       )}
+    </p>
+  );
+}
+
+/** A template whose upstream is archived: no upgrade is coming, so the choice
+ * is a successor or taking the listing down. */
+function ArchivedUp({ u, name }: { u: ServiceUpgrade; name: string }) {
+  return (
+    <p className="text-sm">
+      <span className="font-semibold text-(--viz-critical)">Upstream archived:</span> <TemplateLink u={u} name={name} />
+      <span className="text-muted-foreground">
+        {" "}·{" "}
+        {u.archived.split(", ").map((repo, i) => (
+          <span key={repo}>
+            {i > 0 && ", "}
+            <a href={`https://github.com/${repo}`} rel="noreferrer" className="underline decoration-current/40 underline-offset-3 hover:decoration-current">
+              {repo}
+            </a>
+          </span>
+        ))}
+        , no more releases or security fixes
+        {u.runningInstances != null && (
+          <>
+            {" "}· <span className="tabular-nums">{fmtNum(u.runningInstances)}</span> running
+          </>
+        )}
+      </span>
     </p>
   );
 }

@@ -45,6 +45,10 @@ export interface ServiceUpgrade {
    * check when a pinned tag changes, or recorded with dispatcherctl
    * upgraded on the day of a push. "" when neither has happened. */
   upgradedOn: string;
+  /** The template's upstream repositories that are archived on GitHub
+   * (owner/name, comma-separated); "" when none is. Nothing newer will ever
+   * be released, so such a template reads as current for good. */
+  archived: string;
 }
 
 export const upgradesQuery = queryOptions({

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { Fig, Section } from "~/components/page";
 import { best, kindLabel, segmentsOf, sizeLabel } from "~/components/what-to-publish";
-import { ageDays, earned30, EDGE_CODE, FAIR_CHANCE_DAYS, HEALTH_FLOOR, notTakenUp, stoppedPaying } from "~/lib/catalog";
+import { ageDays, earned30, FAIR_CHANCE_DAYS, HEALTH_FLOOR, notTakenUp, stoppedPaying } from "~/lib/catalog";
 import { FIX_TEST_PROJECTS, readHealth } from "~/lib/health";
 import { fmtNum, fmtUsd, shortName, shortNames } from "~/lib/format";
 import type { HealthSeries, TimelineResponse, TimelineTemplate } from "~/queries/analytics";
@@ -69,7 +69,7 @@ export function Levers({
   // Health: money on earners below the floor, and use on the rest of them.
   // A fix already pushed stays low until deploys made after it enter the
   // score, so those are named apart: they need waiting, not work.
-  const sick = templates.filter((t) => t.health != null && t.health < HEALTH_FLOOR && t.code !== EDGE_CODE);
+  const sick = templates.filter((t) => t.health != null && t.health < HEALTH_FLOOR);
   const sickEarning = sick.filter((t) => earned(t) > 0).sort(byEarned);
   const sickOpen = sickEarning.filter((t) => !t.fixedOn);
   // A fix shows only in deploys made after it, so the new projects since

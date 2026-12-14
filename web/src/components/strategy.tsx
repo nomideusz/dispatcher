@@ -7,7 +7,7 @@ import { ChartContainer } from "~/components/ui/chart";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableMeter, TableRow, TableRowHead, useSort } from "~/components/ui/table";
 import { VerdictGuide } from "~/components/verdict-guide";
 import { kindLabel } from "~/components/what-to-publish";
-import { ageDays, DAY, daysToPay, earned30, EDGE_CODE, FAIR_CHANCE_DAYS, HEALTH_FLOOR, inUse, idleNow, lifeOf, notTakenUp, paidCurve, publishedOn, stoppedPaying, usedNow } from "~/lib/catalog";
+import { ageDays, DAY, daysToPay, earned30, FAIR_CHANCE_DAYS, HEALTH_FLOOR, inUse, idleNow, lifeOf, notTakenUp, paidCurve, publishedOn, stoppedPaying, usedNow } from "~/lib/catalog";
 import { fmtDay, fmtNum, fmtUsd, fmtUsdTick, shortNames } from "~/lib/format";
 import { cn } from "~/lib/utils";
 import { ORIGINS, type TimelineResponse, type TimelineTemplate, type VerdictsResponse } from "~/queries/analytics";
@@ -138,7 +138,7 @@ export function buildStrategy(data: TimelineResponse, payers: PayerChain[] | nul
     return {
       published,
       earning: earningBy(end),
-      running: sample ? (sample.running ?? 0) - (sample.edgeRunning ?? 0) : null,
+      running: sample ? sample.running : null,
       paying: paying ? paying.length : null,
       repeat,
       firstInvoice: paying && repeat != null ? paying.length - repeat : null,
@@ -149,7 +149,7 @@ export function buildStrategy(data: TimelineResponse, payers: PayerChain[] | nul
 
   // Week by week from the Monday of the week tracking began. A week still under
   // way has no new-project bars, nor has the one tracking began partway through: a
-  // part-week reads as a collapse. Edge's surge is left out, as in running.
+  // part-week reads as a collapse.
   const start = utc(data.trackedSince.slice(0, 10));
   const monday = start - ((new Date(start).getUTCDay() + 6) % 7) * DAY;
   const weeks = [];
@@ -160,7 +160,6 @@ export function buildStrategy(data: TimelineResponse, payers: PayerChain[] | nul
     let projectsPaid = 0;
     let projectsUnpaid = 0;
     for (const t of templates) {
-      if (t.code === EDGE_CODE) continue;
       const n = t.activity.reduce((s, a) => (a.date >= from && a.date <= end ? s + a.newProjects : s), 0);
       if (t.lifetimeCents > 0) projectsPaid += n;
       else projectsUnpaid += n;
@@ -314,7 +313,6 @@ export function Trend({ data, model }: { data: TimelineResponse; model: Strategy
   const last = weeks[weeks.length - 1];
   const lastWholeWeek = [...weeks].reverse().find((w) => w.projectsPaid != null);
   const longGaps = data.gaps.filter((g) => Date.parse(g.to) - Date.parse(g.from) >= NOTABLE_GAP);
-  const edge = templates.find((t) => t.code === EDGE_CODE);
   const axis = { dataKey: "week", ...tick, tickMargin: 6, minTickGap: 36, tickFormatter: fmtDay };
   const sync = { data: weeks, syncId: "strategy", margin: { top: 6, right: 4, left: 0, bottom: 0 } };
   const weekTitle = (l: string | number) => `Week of ${fmtDay(String(l))}`;
@@ -425,7 +423,7 @@ export function Trend({ data, model }: { data: TimelineResponse; model: Strategy
           <LineChart {...sync} aria-label="Running instances, week by week">
             <CartesianGrid vertical={false} />
             <XAxis {...axis} />
-            <YAxis width={36} {...tick} tickCount={3} allowDecimals={false} />
+            <YAxis width={44} {...tick} tickCount={3} allowDecimals={false} />
             <Tooltip isAnimationActive={false} cursor={cursor} content={(p) => <Tip {...p} title={weekTitle} format={fmtNum} />} />
             <Line name="Running" type="stepAfter" dataKey="running" stroke="var(--chart-1)" strokeWidth={2} dot={false} isAnimationActive={false} />
           </LineChart>
@@ -477,9 +475,6 @@ export function Trend({ data, model }: { data: TimelineResponse; model: Strategy
         ) : (
           " Paying deployers are left out: payouts didn't load."
         )}
-        {edge?.running
-          ? ` New projects and running instances leave out ${name(edge.name)} (${fmtNum(edge.running)} running), whose mid-October surge would flatten every other week; it has earned ${fmtUsd(earned30(edge))} so far.`
-          : ""}
         {longGaps.map((g) => (
           <span key={g.from}>
             {" "}
@@ -528,7 +523,6 @@ function SinceStart({ data }: { data: TimelineResponse }) {
   const monthAgoDay = iso(utc(last.day) - 30 * DAY);
   const monthAgo = [...days].reverse().find((d) => d.day <= monthAgoDay) ?? days[0];
   const firstProjects = days.find((d) => d.projects != null);
-  const edge = templates.find((t) => t.code === EDGE_CODE);
   const kickbackNow = last.kickback ?? 0;
   const projects = last.projects ?? 0;
   const axis = { dataKey: "day", ...tick, tickMargin: 6, minTickGap: 36, tickFormatter: fmtDay };
@@ -607,7 +601,6 @@ function SinceStart({ data }: { data: TimelineResponse }) {
         {days[0] !== all[0] &&
           ` The charts start on ${fmtDay(days[0].day)}, when a second template went up; the first had been up alone since ${fmtDay(all[0].day)} and earned ${fmtUsd(days[0].kickback ?? 0)}, which the totals include.`}
         {firstProjects && ` Projects start on ${fmtDay(firstProjects.day)}, when tracking began, at Railway's own count to that day.`}
-        {edge && projects > 0 && ` ${fmtNum(edge.projects)} of the ${fmtNum(projects)} are ${shortNames(templates.map((t) => t.name))(edge.name)}.`}
         {" "}Per template rising means the catalog earns faster than it grows; falling means new templates are joining faster than they pay.
       </p>
     </section>
@@ -731,7 +724,6 @@ export function CatalogTiers({ data }: { data: TimelineResponse }) {
   const { templates } = data;
   const name = shortNames(templates.map((t) => t.name));
   const tiers = tiersOf(templates, Date.parse(data.sampledAt));
-  const edge = templates.find((t) => t.code === EDGE_CODE);
   const stopped = templates
     .filter(stoppedPaying)
     .sort((a, b) => (b.lastPaidAt ?? "").localeCompare(a.lastPaidAt ?? ""));
@@ -787,12 +779,6 @@ export function CatalogTiers({ data }: { data: TimelineResponse }) {
           . Each had a deployer who paid, then left, so it may be broken; look at its health and upgrades before the ones nobody took up.
         </p>
       )}
-      {edge?.running ? (
-        <p className="text-xs text-muted-foreground">
-          Running leaves out {name(edge.name)}&apos;s <Fig>{fmtNum(edge.running)}</Fig>, mostly from a mid-October surge. It
-          hasn&apos;t earned yet, which is too early to judge: Linux templates took about 40 days to earn.
-        </p>
-      ) : null}
     </section>
   );
 }
@@ -883,7 +869,7 @@ export function NewProjectsByWeek({ data }: { data: TimelineResponse }) {
   const gaps = data.gaps
     .filter((g) => Date.parse(g.to) - Date.parse(g.from) >= NOTABLE_GAP)
     .map((g) => [utc(g.from.slice(0, 10)), utc(g.to.slice(0, 10))] as const);
-  const ts = data.templates.filter((t) => t.code !== EDGE_CODE && t.publishedAt && t.publishedAt.slice(0, 10) >= tracked);
+  const ts = data.templates.filter((t) => t.publishedAt && t.publishedAt.slice(0, 10) >= tracked);
   const rows = Array.from({ length: LIFE_WEEKS }, (_, w) => {
     let n = 0;
     let any = 0;
@@ -948,7 +934,7 @@ export function NewProjectsByWeek({ data }: { data: TimelineResponse }) {
         </LineChart>
       </ChartContainer>
       <p className="text-xs text-muted-foreground">
-        Share of templates published since tracking began that got at least one new project in each week of their life, Edge left out.
+        Share of templates published since tracking began that got at least one new project in each week of their life.
         Each week counts the templates that have lived all of it, and a point stops where fewer than {MIN_WEEK} have.
         A template sits out a week that touches a collection gap, since the gap&apos;s projects land on the day collection resumed.
         A falling line is a launch bump that fades; a flat or rising one means templates keep their pull as they settle in search.

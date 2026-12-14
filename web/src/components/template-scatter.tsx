@@ -11,7 +11,7 @@ import {
 } from "recharts";
 import { useNavigate } from "react-router";
 import { GROUPS, groupOf, Key } from "~/components/chart-kit";
-import { EDGE_CODE, inUse } from "~/lib/catalog";
+import { inUse } from "~/lib/catalog";
 import { ChartContainer } from "~/components/ui/chart";
 import { fmtDay, fmtNum, fmtUsd, fmtUsdTick, shortNames } from "~/lib/format";
 import type { TimelineTemplate } from "~/queries/analytics";
@@ -32,7 +32,7 @@ const NONE_BAND = 0.09;
 const RATES = [0.1, 1, 10];
 
 type Dot = TimelineTemplate & {
-  /** Running instances, 0 before metrics were collected; Edge's left out. */
+  /** Running instances, 0 before metrics were collected. */
   live: number;
   x: number;
   y: number;
@@ -46,9 +46,7 @@ type Dot = TimelineTemplate & {
 /** One dot per template: running instances across, last 30 days of kickback
  * up, template size as colour. Parallel diagonals mark what one running
  * instance pays a month, so a dot's distance above or below them is how well its
- * users convert to money. Running follows Patterns' use rule (inUse), so
- * Edge's unpaid surge doesn't stretch the axis. A dot opens its row on
- * Templates. */
+ * users convert to money. A dot opens its row on Templates. */
 export function TemplateScatter({
   templates,
   payers,
@@ -61,7 +59,6 @@ export function TemplateScatter({
     const id = (item as { payload?: Dot } | undefined)?.payload?.templateId;
     if (id) navigate(`/templates#t-${id}`);
   };
-  const edge = templates.find((t) => t.code === EDGE_CODE);
   const shown = templates.filter((t) => inUse(t) > 0 || (t.earned30d ?? 0) > 0);
   const hidden = templates.length - shown.length;
   let none = 0;
@@ -223,7 +220,6 @@ export function TemplateScatter({
         running instance. {fmtNum(idle.length)} have instances running but earned nothing (bottom row)
         {hidden > 0 ? `; ${fmtNum(hidden)} with neither are hidden` : ""}. Both axes are logarithmic. Click a dot
         to open its row on Templates.
-        {edge?.running ? ` Running leaves out ${name(edge.name)}'s ${fmtNum(edge.running)}, as everywhere on this page.` : ""}
       </p>
     </div>
   );

@@ -4,7 +4,7 @@ import { cursor, GROUPS, groupOf, Key, shareTop, Tip, tick } from "~/components/
 import { DOCKET, DocketCell, Fig, Section } from "~/components/page";
 import { ChartContainer } from "~/components/ui/chart";
 import { Table, TableBody, TableCell, TableHeader, TableMeter, TableRow, TableRowHead, useSort } from "~/components/ui/table";
-import { DAY, EDGE_CODE, earned30, FAIR_CHANCE_DAYS, inUse, lifeOf, notTakenUp, paidCurve, payerStats } from "~/lib/catalog";
+import { DAY, earned30, FAIR_CHANCE_DAYS, inUse, lifeOf, notTakenUp, paidCurve, payerStats } from "~/lib/catalog";
 import { fmtNum, fmtUsd, shortName } from "~/lib/format";
 import { cn } from "~/lib/utils";
 import { KINDS, ORIGINS, type TimelineResponse, type TimelineTemplate } from "~/queries/analytics";
@@ -170,7 +170,6 @@ export function PaidBySize({ data }: { data: TimelineResponse }) {
 /** What earns: each kind, size and origin from use to money. */
 export function Segments({ data, payers }: { data: TimelineResponse; payers: PayerChain[] }) {
   const { byKind, bySize, byOrigin } = useMemo(() => segmentsOf(data, payers), [data, payers]);
-  const edge = data.templates.find((t) => t.code === EDGE_CODE);
   return (
     <Section
       id="segments"
@@ -193,11 +192,6 @@ export function Segments({ data, payers }: { data: TimelineResponse; payers: Pay
       <p className="text-xs text-muted-foreground">
         Running counts every instance, whether or not its deployer is ever invoiced, so a row can hold most of the use and
         little of the kickback. Per instance is the figure that says how much of a row&apos;s use pays.
-        {edge?.running ? (
-          <>
-            {" "}Running leaves out {shortName(edge.name)}&apos;s <Fig>{fmtNum(edge.running)}</Fig>, a surge that has yet to earn.
-          </>
-        ) : null}
       </p>
     </Section>
   );
@@ -316,7 +310,7 @@ export type Segment = {
   key: string;
   templates: number;
   earning: number;
-  /** Running instances, Edge's surge left out. */
+  /** Running instances. */
   running: number;
   earned: number;
   /** Templates at least FAIR_CHANCE_DAYS old, the ones typical averages. */

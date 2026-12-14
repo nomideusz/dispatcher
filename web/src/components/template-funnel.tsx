@@ -1,5 +1,5 @@
 import { ChevronRight } from "lucide-react";
-import { EDGE_CODE, inUse } from "~/lib/catalog";
+import { inUse } from "~/lib/catalog";
 import { fmtNum, fmtUsd, shortName } from "~/lib/format";
 import type { TimelineTemplate } from "~/queries/analytics";
 
@@ -20,9 +20,7 @@ export function TemplateFunnel({
   const deployments = sum(templates.map((t) => t.deployments));
   const projects = sum(templates.map((t) => t.projects));
   const active = sum(templates.map((t) => t.activeProjects));
-  // Patterns' use rule: Edge's unpaid surge is left out of running.
   const running = sum(templates.map(inUse));
-  const edge = templates.find((t) => t.code === EDGE_CODE);
   const earned = sum(templates.map((t) => t.earned30d));
   // Instances of templates that earned: desktops run hundreds that never pay,
   // which would sink the per-instance figure.
@@ -97,7 +95,6 @@ export function TemplateFunnel({
         ) : null}
         . <span className="text-foreground">{fmtNum(running)}</span> running instances,
         the best read of live use: they agree with the invoices far better than active projects.
-        {edge?.running ? ` That leaves out ${shortName(edge.name)}'s ${fmtNum(edge.running)}; the counts above include it.` : ""}
       </p>
 
       {/* The definitions matter once, then they are noise on a page read daily. */}

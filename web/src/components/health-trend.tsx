@@ -2,13 +2,13 @@ import { CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from "recharts"
 import { cursor, Key, Tip, tick } from "~/components/chart-kit";
 import { Fig } from "~/components/page";
 import { ChartContainer } from "~/components/ui/chart";
-import { earned30, EDGE_CODE, HEALTH_FLOOR } from "~/lib/catalog";
+import { earned30, HEALTH_FLOOR } from "~/lib/catalog";
 import { fmtDay, fmtNum, fmtUsd } from "~/lib/format";
 import type { HealthSeries, TimelineTemplate } from "~/queries/analytics";
 
 /** Is health work winning: how many templates sat under the floor each day,
  * today's earners apart. One template at a time hides a drop across many at
- * once (24 Nov). Edge is left out, as on Patterns. */
+ * once (24 Nov). */
 export function HealthTrend({ templates, series }: { templates: TimelineTemplate[]; series: HealthSeries }) {
   const byId = new Map(templates.map((t) => [t.templateId, t]));
   const rows = series.days.map((day, i) => {
@@ -19,7 +19,7 @@ export function HealthTrend({ templates, series }: { templates: TimelineTemplate
     for (const s of series.templates) {
       const t = byId.get(s.templateId);
       const h = s.health[i];
-      if (t?.code === EDGE_CODE || h == null) continue;
+      if (h == null) continue;
       scored++;
       if (h >= HEALTH_FLOOR) continue;
       under++;

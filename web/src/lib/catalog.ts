@@ -9,15 +9,12 @@ export const FAIR_CHANCE_DAYS = 45;
  * 70-74 ranks with the low band, 75 and up with the middle one (probe log,
  * measured 3 Dec). */
 export const HEALTH_FLOOR = 75;
-/** Its October surge was short-lived, unexplained and has never earned, so it
- * doesn't count as use on Patterns. Other pages still show it. */
-export const EDGE_CODE = "microsoft-edge";
 
 export const publishedOn = (t: TimelineTemplate) => t.publishedAt ?? t.firstSeenAt;
 export const ageDays = (t: TimelineTemplate, now: number) => (now - Date.parse(publishedOn(t))) / DAY;
 export const earned30 = (t: TimelineTemplate) => t.earned30d ?? 0;
-/** Running instances that count as use: Edge's surge is left out. */
-export const inUse = (t: TimelineTemplate) => (t.code === EDGE_CODE ? 0 : (t.running ?? 0));
+/** Running instances, 0 before metrics were collected. */
+export const inUse = (t: TimelineTemplate) => t.running ?? 0;
 /** Someone is using it now: an instance running or a project still active.
  * A project can be active with nothing running (a sleeping or crashed
  * service), and that still counts as taken up. */

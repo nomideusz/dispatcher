@@ -153,7 +153,8 @@ function TableSortHead({
         aria-describedby={hint && id}
         onClick={onSort}
         className={cn(
-          "group relative inline-flex cursor-pointer items-center gap-0.5 whitespace-nowrap outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+          "group relative inline-flex cursor-pointer items-end gap-0.5 whitespace-nowrap outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+          numeric ? "text-right" : "text-left",
           sort && "text-foreground"
         )}
       >
@@ -164,11 +165,11 @@ function TableSortHead({
           </Hint>
         )}
         {sort === "descending" ? (
-          <ArrowDown className="size-3" />
+          <ArrowDown className="mb-0.5 size-3" />
         ) : sort === "ascending" ? (
-          <ArrowUp className="size-3" />
+          <ArrowUp className="mb-0.5 size-3" />
         ) : (
-          <ArrowUpDown className="size-3 opacity-30 group-hover:opacity-70 group-focus-visible:opacity-70" />
+          <ArrowUpDown className="mb-0.5 size-3 opacity-30 group-hover:opacity-70 group-focus-visible:opacity-70" />
         )}
       </button>
     </TableHead>

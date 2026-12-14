@@ -176,7 +176,7 @@ export function TemplatesTable({
     maxEarned: Math.max(1, ...all.flatMap((r) => r.activity.map((a) => a.earnedCents))),
   };
 
-  const header = (key: SortKey, label: string, hint?: string, right = true) => {
+  const header = (key: SortKey, label: React.ReactNode, hint?: string, right = true) => {
     const on = sort.key === key;
     return (
       <TableSortHead
@@ -227,7 +227,9 @@ export function TemplatesTable({
 
       <Table rows={rows.length} limit={50}>
         <TableHeader>
-          <TableRow>
+          {/* Labels, not figures, set most columns' width, so the two-word ones
+              break: the table then fits a Full HD screen scaled to 125%. */}
+          <TableRow className="[&_th]:align-bottom">
               {header("name", "Template", undefined, false)}
               {header(
                 "verdict",
@@ -245,14 +247,14 @@ export function TemplatesTable({
               </TableHead>
               {header("newProjects", "New", newHint(dates, trackedSince.slice(0, 10), templates))}
               {header("projects", "Projects", "Projects made from it, by Railway's count. A stopped project stays in it, but now and then Railway takes one out, so it can dip; New keeps counting those")}
-              {header("activeProjects", "Active projects", "Projects made from it that are still up, by Railway's count. Search sorts by it inside a health band")}
+              {header("activeProjects", <>Active<br />projects</>, "Projects made from it that are still up, by Railway's count. Search sorts by it inside a health band")}
               {header("running", "Running", "Running instances: services up now, so a four-service project counts up to four. Railway's metrics page calls this Active")}
-              {header("earnedCents", `Earned ${dates.length}d`, `Kickback in the last ${dates.length} days`)}
+              {header("earnedCents", <>Earned<br />{dates.length}d</>, `Kickback in the last ${dates.length} days`)}
               {header("perRunning", "$/running", "30-day kickback per running instance, from 3 running")}
               {header("payers", "Payers", "Deployers whose invoices paid us kickback")}
               {header("lifetimeCents", "Lifetime", "Kickback since it was published")}
               {header("publishedAt", "Published", "When it went live on the marketplace, UTC")}
-              {header("lastDeployAt", "Last project", "Newest project made from it, UTC, to the hourly sample that first saw it")}
+              {header("lastDeployAt", <>Last<br />project</>, "Newest project made from it, UTC, to the hourly sample that first saw it")}
               {header("lastPaidAt", "Paid", "Last kickback attributed to it, UTC, to the hourly sample; open the row for the first")}
           </TableRow>
         </TableHeader>

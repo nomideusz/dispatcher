@@ -15,3 +15,8 @@ web/.react-router/
 .impeccable/review/
 # Bun owns the lockfile (web/bun.lock); npm run leaves this behind
 web/package-lock.json
+__pycache__/
+# Codex's own import of .claude/skills: generated, with paths that don't exist here
+/.agents/
+# Syncthing's copies when two machines wrote the same file
+*.sync-conflict-*

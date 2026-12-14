@@ -8,7 +8,7 @@ import (
 // Payers have no identity in Railway's data, only a billing rhythm, so a
 // chain is named from the two things that never change about it: its
 // template and its first invoice. The same deployer gets the same name on
-// every recompute; a lapsed deployer who comes back starts a new chain and
+// every recompute; a lapsed deployer (two missed invoices) who comes back starts a new chain and
 // therefore a new name.
 var (
 	nameAdjectives = []string{

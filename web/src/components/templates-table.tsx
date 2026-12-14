@@ -404,7 +404,7 @@ function TemplateRow({
         <TableCell
           numeric
           className={cn(!p?.payers && muted)}
-          title={p ? `${p.new} new · ${p.returning} returning · ${p.lapsed} lapsed` : undefined}
+          title={p ? `${p.new} new · ${p.returning} returning · ${p.skipped} skipped · ${p.lapsed} lapsed` : undefined}
         >
           {byTemplateLoaded ? fmtNum(p?.payers ?? 0) : "—"}
         </TableCell>
@@ -463,9 +463,9 @@ function Facts({ r }: { r: Row }) {
           Health fix pushed <span className="tabular-nums text-foreground">{fmtDay(r.fixedOn)}</span>
         </span>
       )}
-      {p && p.new + p.returning + p.lapsed > 0 && (
+      {p && p.new + p.returning + p.skipped + p.lapsed > 0 && (
         <span>
-          Payers: {num(p.new)} on a first invoice, {num(p.returning)} returning, {num(p.lapsed)} lapsed
+          Payers: {num(p.new)} on a first invoice, {num(p.returning)} returning, {num(p.skipped)} skipped the last one, {num(p.lapsed)} lapsed
         </span>
       )}
       {p && p.payers > 0 && (

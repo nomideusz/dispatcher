@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { GROUPS, groupOf } from "~/components/chart-kit";
 import { DOCKET, DocketCell, Fig } from "~/components/page";
-import { daysToPay, lifeOf, paidCurve } from "~/lib/catalog";
+import { daysToPay, lifeOf, paidCurve, payerStats } from "~/lib/catalog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableRowHead } from "~/components/ui/table";
 import { fmtCents, fmtNum } from "~/lib/format";
 import { cn } from "~/lib/utils";
@@ -11,10 +11,11 @@ import type { PayerChain } from "~/queries/payouts";
 const DAY = 86_400_000;
 const H = 30;
 const pct = (v: number) => `${Math.round(v * 100)}%`;
-const ratio = (a: number, b: number) => (a + b > 0 ? a / (a + b) : 0);
+const ratio = (a: number, of: number) => (of > 0 ? a / of : 0);
 
 /** Kickback over the next 30 days, in three parts:
- * - payers due again, each weighted by how often a payer at that step renews;
+ * - payers due again, each weighted by how often a payer at that step renews,
+ *   one that just skipped an invoice by how often such a payer comes back;
  * - new payers on templates that already pay, at the last 30 days' rate;
  * - templates yet to pay: per service group, the chance each one starts
  *   within 30 days at its age (Kaplan–Meier, as on Patterns), times what
@@ -27,18 +28,13 @@ function useForecast(data: TimelineResponse, payers: PayerChain[]) {
     const monthAgo = now - H * DAY;
     const firstPaid = new Map(data.templates.map((t) => [t.templateId, t.firstPaidAt ? Date.parse(t.firstPaidAt) : null]));
 
-    // A step's renewal rate: chains that made it past it over those plus the
-    // ones that lapsed at it.
-    const first = ratio(
-      payers.filter((p) => p.invoices >= 2).length,
-      payers.filter((p) => p.invoices === 1 && p.status === "lapsed").length,
-    );
-    const keep = ratio(
-      payers.reduce((s, p) => s + Math.max(0, p.invoices - 2), 0),
-      payers.filter((p) => p.invoices >= 2 && p.status === "lapsed").length,
-    );
+    const s = payerStats(payers);
+    const first = ratio(s.returned, s.due);
+    const keep = ratio(s.kept, s.keptDue);
+    const back = ratio(s.cameBack, s.skips);
+    const odds = (p: PayerChain) => (p.status === "skipped" ? back : p.invoices >= 2 ? keep : first);
     const due = payers.filter((p) => p.status !== "lapsed" && Date.parse(p.nextDueAt) <= now + H * DAY);
-    const existing = due.reduce((s, p) => s + p.lastCents * (p.invoices >= 2 ? keep : first), 0);
+    const existing = due.reduce((s, p) => s + p.lastCents * odds(p), 0);
 
     // New chains of the last 30 days: on a template that had paid before, or
     // the template's first.
@@ -76,7 +72,7 @@ function useForecast(data: TimelineResponse, payers: PayerChain[]) {
     const expected = groups.reduce((s, g) => s + g.expected, 0);
     const later = expected * perStarter;
     return {
-      first, keep, due: due.length, existing,
+      first, keep, back, due: due.length, existing,
       onPaying: onPaying.length, newPayers,
       starters, perStarter, expected, later, groups,
       total: existing + newPayers + later,
@@ -93,7 +89,7 @@ export function Forecast({ data, payers }: { data: TimelineResponse; payers: Pay
           rough; the last 30 days stand in for the next
         </DocketCell>
         <DocketCell label="Payers due again" value={fmtCents(f.existing)} small>
-          <Fig>{f.due}</Fig> due; first payers renew {pct(f.first)}, returning {pct(f.keep)}
+          <Fig>{f.due}</Fig> due; first payers renew {pct(f.first)}, returning {pct(f.keep)}, after a skip {pct(f.back)}
         </DocketCell>
         <DocketCell label="New payers, paying templates" value={fmtCents(f.newPayers)} small>
           <Fig>{f.onPaying}</Fig> joined in the last 30 days

@@ -52,22 +52,33 @@ export function paidCurve(life: Life[], last: number, min = 5) {
   });
 }
 
-/** How a set of payer chains behaves. A second invoice "fell due" for every
- * chain that paid one or lapsed waiting for it; a later one for every repeat
- * invoice past the second or a lapse after it. The same rates Money's
- * forecast renews payers by. */
+/** How a set of payer chains behaves. returned of due: chains that paid their
+ * second invoice when it fell due. kept of keptDue: the same for every later
+ * invoice. cameBack of skips: skipped invoices followed by one the next
+ * month, over those settled either way. A payer who skips and comes back
+ * counts as a miss and then as a comeback, never as on time. The same rates
+ * Money's forecast renews payers by. */
 export function payerStats(chains: PayerChain[]) {
   const invoices = chains.reduce((s, p) => s + p.invoices, 0);
   const cents = chains.reduce((s, p) => s + p.totalCents, 0);
-  const returned = chains.filter((p) => p.invoices >= 2).length;
-  const kept = chains.reduce((s, p) => s + Math.max(0, p.invoices - 2), 0);
+  const missed = (p: PayerChain) => p.status === "skipped" || p.status === "lapsed";
+  const firstGaps = chains.filter((p) => p.gaps.includes(1)).length;
+  const cameBack = chains.reduce((s, p) => s + p.gaps.length, 0);
+  const laterGaps = cameBack - firstGaps;
+  const returned = chains.filter((p) => p.invoices >= 2).length - firstGaps;
+  const kept = chains.reduce((s, p) => s + Math.max(0, p.invoices - 2), 0) - laterGaps;
+  const lapsed = chains.filter((p) => p.status === "lapsed").length;
   return {
     payers: chains.length,
-    active: chains.filter((p) => p.status !== "lapsed").length,
+    active: chains.filter((p) => !missed(p)).length,
+    skipped: chains.filter((p) => p.status === "skipped").length,
+    lapsed,
     perInvoice: invoices > 0 ? cents / 100 / invoices : null,
     returned,
-    due: returned + chains.filter((p) => p.invoices === 1 && p.status === "lapsed").length,
+    due: returned + firstGaps + chains.filter((p) => p.invoices === 1 && missed(p)).length,
     kept,
-    keptDue: kept + chains.filter((p) => p.invoices >= 2 && p.status === "lapsed").length,
+    keptDue: kept + laterGaps + chains.filter((p) => p.invoices >= 2 && missed(p)).length,
+    cameBack,
+    skips: cameBack + lapsed,
   };
 }

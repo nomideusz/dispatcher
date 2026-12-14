@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Fragment } from "react";
 import {
   CircleAlert,
   CircleCheck,
@@ -59,7 +60,7 @@ const monthLong = new Intl.DateTimeFormat("en-US", {
 /** Payer columns sort on these; ties keep the server's order, biggest
  * total first. Lapsed payers have no next due date, so they sort last. */
 type PayerKey = "rank" | "template" | "status" | "first" | "last" | "due" | "invoices" | "lastAmount" | "total";
-const STATUS_ORDER: Record<PayerChain["status"], number> = { returning: 0, new: 1, lapsed: 2 };
+const STATUS_ORDER: Record<PayerChain["status"], number> = { returning: 0, new: 1, skipped: 2, lapsed: 3 };
 const payerValue = (c: PayerChain, key: PayerKey) =>
   ({
     rank: c.rank,
@@ -139,15 +140,15 @@ export function PayoutHistory({ days }: { days: number }) {
                   <span className="mr-3 whitespace-nowrap">
                     <Fig>{fmtNum(data.payers.length)}</Fig> payers
                   </span>
-                  {(["returning", "new", "lapsed"] as const).map((st) => (
+                  {(["returning", "new", "skipped", "lapsed"] as const).map((st) => (
                     <span key={st} className="mr-3 inline-flex items-center gap-1.5 whitespace-nowrap">
-                      <Mark status={st} kind={st === "lapsed" ? "missed" : "paid"} />
+                      <Mark status={st} kind={isMissed(st) ? "missed" : "paid"} />
                       <Fig>{fmtNum(statusCount(st))}</Fig> {st}
                     </span>
                   ))}
                   <span className="inline-block">
-                    One row per deployer, pieced together from invoices since Railway doesn&apos;t say who. Every payer so far, whatever the range, latest invoice first. Returning: paid again on their billing date.
-                    Lapsed: missed a due invoice.
+                    One row per deployer, pieced together from invoices since Railway doesn&apos;t say who. Every payer so far, whatever the range, latest invoice first. Returning: paid again a month later.
+                    Skipped: missed the last due invoice, which can happen when a month&apos;s usage stays within their Railway plan. Lapsed: missed two in a row.
                   </span>
                 </p>
                 <Table rows={data.payers.length} limit={50}>
@@ -155,11 +156,11 @@ export function PayoutHistory({ days }: { days: number }) {
                     <TableRow>
                       {payers.head("rank", "#", { hint: "By total, 1 = biggest", numeric: true, className: "max-sm:hidden" })}
                       {payers.head("template", "Template", { className: "max-sm:pl-0" })}
-                      {payers.head("status", "Status", { hint: "Returning, then new, then lapsed", className: "max-sm:hidden" })}
+                      {payers.head("status", "Status", { hint: "Returning, then new, then skipped, then lapsed", className: "max-sm:hidden" })}
                       {payers.head("first", "First", { className: "max-sm:hidden" })}
                       {payers.head("last", "Last", { hint: "Latest invoice", className: "max-sm:hidden" })}
                       {payers.head("due", "Next due", { hint: "Soonest first; lapsed payers last", className: "max-sm:hidden" })}
-                      {payers.head("invoices", "Invoices", { hint: "One square per invoice paid; outlined is the next one due, dashed one that was missed", numeric: true, className: "max-sm:hidden" })}
+                      {payers.head("invoices", "Invoices", { hint: "One square per invoice paid; outlined is the next one due, dashed one that was skipped", numeric: true, className: "max-sm:hidden" })}
                       {payers.head("lastAmount", "Last amount", { numeric: true, className: "max-sm:hidden" })}
                       {payers.head("total", "Total", { hint: "Paid in all", numeric: true })}
                     </TableRow>
@@ -208,11 +209,14 @@ function WindowFigure({ days, data }: { days: number; data: PayoutHistoryData })
   );
 }
 
+const isMissed = (s: PayerChain["status"]) => s === "skipped" || s === "lapsed";
+
 /** A payer's colour says whether they are still paying: returning in the
- * running green, new in ink, lapsed faded back. */
+ * running green, new in ink, skipped in caution, lapsed faded back. */
 const PAYER_TONE: Record<PayerChain["status"], string> = {
   returning: "var(--viz-up)",
   new: "var(--foreground)",
+  skipped: "var(--viz-caution)",
   lapsed: "var(--muted-foreground)",
 };
 
@@ -234,22 +238,28 @@ function Mark({ status, kind = "paid" }: { status: PayerChain["status"]; kind?: 
 function PayerStatus({ status }: { status: PayerChain["status"] }) {
   return (
     <span className="inline-flex items-center gap-1.5" style={{ color: status === "lapsed" ? undefined : PAYER_TONE[status] }}>
-      <Mark status={status} kind={status === "lapsed" ? "missed" : "paid"} />
+      <Mark status={status} kind={isMissed(status) ? "missed" : "paid"} />
       {status}
     </span>
   );
 }
 
-/** Invoices as a strip: one square per invoice paid, then the next one,
- * outlined while it is due and dashed once it was missed. */
+/** Invoices as a strip: one square per invoice paid, dashed where one was
+ * skipped, then the next one, outlined while it is due. A lapsed payer ends
+ * on the two that never came. */
 function InvoiceStrip({ chain }: { chain: PayerChain }) {
-  const shown = Math.min(chain.invoices, 8);
+  // The latest eight; gaps count from the first invoice.
+  const from = Math.max(0, chain.invoices - 8);
   return (
     <span className="inline-flex items-center justify-end gap-2">
       <span className="flex gap-0.5">
-        {Array.from({ length: shown }, (_, i) => (
-          <Mark key={i} status={chain.status} />
+        {Array.from({ length: chain.invoices - from }, (_, i) => (
+          <Fragment key={i}>
+            {i > 0 && chain.gaps.includes(from + i) && <Mark status={chain.status} kind="missed" />}
+            <Mark status={chain.status} />
+          </Fragment>
         ))}
+        {isMissed(chain.status) && <Mark status={chain.status} kind="missed" />}
         <Mark status={chain.status} kind={chain.status === "lapsed" ? "missed" : "due"} />
       </span>
       <span className="w-4">{fmtNum(chain.invoices)}</span>

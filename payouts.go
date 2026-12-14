@@ -141,11 +141,13 @@ type payoutTemplateTotal struct {
 	Payers         int   `json:"payers"`
 	PayersPrevious int   `json:"payersPrevious"`
 	PayerCents     int64 `json:"payerCents"`
-	// New, Returning and Lapsed count payer chains (see chainPayers) as of
-	// now: new = one invoice so far, returning = paid again on cycle, lapsed
-	// = a return fell due within the trailing cycle and never came.
+	// New, Returning, Skipped and Lapsed count payer chains (see
+	// chainPayers) as of now: new = one invoice so far, returning = paid
+	// again, skipped = the latest due invoice never came, lapsed = two in a
+	// row never came, the second due within the trailing cycle.
 	New       int `json:"new"`
 	Returning int `json:"returning"`
+	Skipped   int `json:"skipped"`
 	Lapsed    int `json:"lapsed"`
 	// LifetimeCents is the template's all-time payout from the latest
 	// snapshot. It is what lists a template whose earnings all predate
@@ -159,8 +161,13 @@ type payoutTemplateTotal struct {
 // time of day, so two invoices of the same template exactly one calendar month
 // or thirty days apart, within payerCycleTolerance, are the same deployer
 // (observed: Jul 25 00:08 → Aug 25 00:07, Aug 2 15:13 → Sep 2 15:14, and a
-// 30-day pair 13 minutes off, while unrelated invoices were hours off). A
-// missed cycle ends the chain; paying again later starts a new one.
+// 30-day pair 13 minutes off, while unrelated invoices were hours off). One
+// missed cycle doesn't end the chain: Railway charges a customer only for
+// usage past what the plan includes ($5 Hobby, $20 Pro), so a cheap month
+// seems to pay us nothing while the project runs on (its docs don't say so
+// outright, but payers whose kickback was under 20 cents paid the next month
+// 31% of the time, the rest 60-70%). Two in a row do; paying again later
+// starts a new one.
 type payerChain struct {
 	// Name is a stable pseudonym derived from the template and first invoice
 	// (see payerName); Rank orders every chain by TotalCents, 1 = biggest.
@@ -174,12 +181,17 @@ type payerChain struct {
 	Invoices     int       `json:"invoices"`
 	TotalCents   int64     `json:"totalCents"`
 	LastCents    int64     `json:"lastCents"`
-	// Status is "new" (one invoice, next not yet due), "returning" (paid on
-	// cycle at least once, next not yet due) or "lapsed" (a due invoice never
-	// came, allowing payerLapseGrace).
+	// Gaps lists the skipped cycles the payer came back from, each as how
+	// many invoices were paid before it.
+	Gaps []int `json:"gaps"`
+	// Status is "new" (one invoice, next not yet due), "returning" (paid
+	// more than once, next not yet due), "skipped" (the last due invoice
+	// never came, allowing payerLapseGrace; NextDueAt is then the one after)
+	// or "lapsed" (neither did that one).
 	Status string `json:"status"`
-	// lastEarliest is the last invoice's Earliest (see invoice).
-	lastEarliest time.Time
+	// firstEarliest and lastEarliest are those invoices' Earliest (see
+	// invoice).
+	firstEarliest, lastEarliest time.Time
 }
 
 const (
@@ -192,9 +204,11 @@ const (
 	// payerLapseGrace is how long after NextDueAt a missing invoice still
 	// counts as "not yet due". Railway bills on a fixed cadence at a fixed
 	// time of day (observed pairs land within minutes), and the collector
-	// mirrors hourly, so a payer a day past due has churned — waiting
-	// longer just hides churn behind "new".
+	// mirrors hourly, so an invoice a day past due isn't coming this cycle.
 	payerLapseGrace = 24 * time.Hour
+	// payerReturnQuiet is how far either side of a return after a skipped
+	// cycle must hold no other new payer of the template (see joinSkipped).
+	payerReturnQuiet = 48 * time.Hour
 )
 
 // invoice is one deployer's batch of service rows for one template.
@@ -452,6 +466,8 @@ func buildPayoutHistory(payouts []Payout, lifetime []templateLifetime, days int,
 				t.New++
 			case "returning":
 				t.Returning++
+			case "skipped":
+				t.Skipped++
 			case "lapsed":
 				if !c.NextDueAt.Before(cycleStart) {
 					t.Lapsed++
@@ -608,14 +624,14 @@ func applyPublishedCountsToSeries(points []payoutSeriesPoint, publishes []templa
 	}
 }
 
-// onCycle reports whether `next` can fall one billing cycle after `prev`:
-// exactly one calendar month or exactly thirty days later, within
+// onCycle reports whether `next` can fall `cycles` billing cycles after
+// `prev`: exactly that many calendar months or thirty days later, within
 // payerCycleTolerance. An accrual only bounds its billing time to a window
 // (see invoice), so the cycle is checked across windows.
-func onCycle(prev, next invoice) bool {
+func onCycle(prev, next invoice, cycles int) bool {
 	for _, cycle := range []func(time.Time) time.Time{
-		func(t time.Time) time.Time { return t.AddDate(0, 1, 0) },
-		func(t time.Time) time.Time { return t.Add(payerCycleDays * 24 * time.Hour) },
+		func(t time.Time) time.Time { return t.AddDate(0, cycles, 0) },
+		func(t time.Time) time.Time { return t.AddDate(0, 0, cycles*payerCycleDays) },
 	} {
 		dueFrom, dueTo := cycle(prev.Earliest).Add(-payerCycleTolerance), cycle(prev.Start).Add(payerCycleTolerance)
 		if next.Start.After(dueFrom) && next.Earliest.Before(dueTo) {
@@ -626,7 +642,7 @@ func onCycle(prev, next invoice) bool {
 }
 
 // chainPayers links a template's invoices into payer chains (see payerChain)
-// and grades each chain as of now. invoices may be in any order.
+// and grades each chain as of now. invs may be in any order.
 func chainPayers(templateID, name string, invs []invoice, now time.Time) []payerChain {
 	sorted := append([]invoice(nil), invs...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Start.Before(sorted[j].Start) })
@@ -637,29 +653,74 @@ func chainPayers(templateID, name string, invs []invoice, now time.Time) []payer
 			inv.Earliest = inv.Start
 		}
 		for _, c := range chains {
-			if onCycle(invoice{Start: c.LastAt, Earliest: c.lastEarliest}, inv) && (best == nil || c.LastAt.After(best.LastAt)) {
+			if onCycle(invoice{Start: c.LastAt, Earliest: c.lastEarliest}, inv, 1) && (best == nil || c.LastAt.After(best.LastAt)) {
 				best = c
 			}
 		}
 		if best == nil {
-			chains = append(chains, &payerChain{TemplateID: templateID, TemplateName: name, FirstAt: inv.Start, LastAt: inv.Start, Invoices: 1, TotalCents: inv.Cents, LastCents: inv.Cents, lastEarliest: inv.Earliest})
+			chains = append(chains, &payerChain{TemplateID: templateID, TemplateName: name, FirstAt: inv.Start, LastAt: inv.Start, Invoices: 1, TotalCents: inv.Cents, LastCents: inv.Cents, Gaps: []int{}, firstEarliest: inv.Earliest, lastEarliest: inv.Earliest})
 			continue
 		}
 		best.LastAt, best.Invoices, best.TotalCents, best.LastCents, best.lastEarliest = inv.Start, best.Invoices+1, best.TotalCents+inv.Cents, inv.Cents, inv.Earliest
 	}
+	chains = joinSkipped(chains)
 	out := make([]payerChain, 0, len(chains))
 	for _, c := range chains {
 		c.Name = payerName(templateID, c.FirstAt)
 		c.NextDueAt = c.LastAt.AddDate(0, 1, 0)
+		missed := now.After(c.NextDueAt.Add(payerLapseGrace))
+		if missed {
+			c.NextDueAt = c.LastAt.AddDate(0, 2, 0)
+		}
 		switch {
-		case now.After(c.NextDueAt.Add(payerLapseGrace)):
+		case missed && now.After(c.NextDueAt.Add(payerLapseGrace)):
 			c.Status = "lapsed"
+		case missed:
+			c.Status = "skipped"
 		case c.Invoices > 1:
 			c.Status = "returning"
 		default:
 			c.Status = "new"
 		}
 		out = append(out, *c)
+	}
+	return out
+}
+
+// joinSkipped joins a chain that missed one invoice to the one that starts
+// where its next would have fallen, two cycles after its last. Accruals only
+// bound their billing time to some ten hours, so on a busy template an
+// unrelated new payer often lands there: the join needs that new payer to be
+// the only one within payerReturnQuiet. On 2026-12-14 that matched 8 of the 40
+// chains old enough, where shifted dates matched 3; two skipped cycles matched
+// no more than chance, so those stay lapsed. chains are in order of FirstAt.
+func joinSkipped(chains []*payerChain) []*payerChain {
+	starts := make([]invoice, len(chains))
+	for i, c := range chains {
+		starts[i] = invoice{Start: c.FirstAt, Earliest: c.firstEarliest}
+	}
+	out := []*payerChain{}
+	for i, c := range chains {
+		var best *payerChain
+		for _, o := range out {
+			if onCycle(invoice{Start: o.LastAt, Earliest: o.lastEarliest}, starts[i], 2) && (best == nil || o.LastAt.After(best.LastAt)) {
+				best = o
+			}
+		}
+		for j, s := range starts {
+			if j != i && s.Start.Sub(c.FirstAt).Abs() <= payerReturnQuiet {
+				best = nil
+			}
+		}
+		if best == nil {
+			out = append(out, c)
+			continue
+		}
+		// c's own gaps are still empty: it is joined before anything joins it.
+		best.Gaps = append(best.Gaps, best.Invoices)
+		best.Invoices += c.Invoices
+		best.TotalCents += c.TotalCents
+		best.LastAt, best.LastCents, best.lastEarliest = c.LastAt, c.LastCents, c.lastEarliest
 	}
 	return out
 }

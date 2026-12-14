@@ -76,10 +76,12 @@ export interface PayoutTemplateTotal {
   payers: number;
   payersPrevious: number;
   payerCents: number;
-  /** Payer chains as of now: one invoice so far / paid again on cycle /
-   * a return fell due within the trailing cycle and never came. */
+  /** Payer chains as of now: one invoice so far / paid again / the latest
+   * due invoice never came / two in a row never came, the second within the
+   * trailing cycle. */
   new: number;
   returning: number;
+  skipped: number;
   lapsed: number;
   /** All-time payout from the latest snapshot; lists templates whose
    * earnings predate tracking. */
@@ -88,7 +90,8 @@ export interface PayoutTemplateTotal {
 
 /** One deployer's run of invoices for one template, linked by billing
  * rhythm: invoices exactly a calendar month or 30 days apart, within
- * minutes, are the same deployer. */
+ * minutes, are the same deployer. One skipped cycle doesn't end the run: a
+ * month within the plan's included usage seems to pay us nothing. */
 export interface PayerChain {
   /** Stable pseudonym derived from template + first invoice. */
   name: string;
@@ -98,11 +101,16 @@ export interface PayerChain {
   templateName: string;
   firstAt: string;
   lastAt: string;
+  /** The next invoice due; for a skipped payer the one after the missed
+   * one, for a lapsed payer the second one missed. */
   nextDueAt: string;
   invoices: number;
+  /** Skipped cycles the payer came back from, each as how many invoices were
+   * paid before it. */
+  gaps: number[];
   totalCents: number;
   lastCents: number;
-  status: "new" | "returning" | "lapsed";
+  status: "new" | "returning" | "skipped" | "lapsed";
 }
 
 export interface PayoutHistory {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -142,8 +143,8 @@ func TestBuildPayoutHistoryBreaksTheWindowDownByTemplate(t *testing.T) {
 		{TemplateID: "pending", TemplateName: "pending", Count: 1, Cents: 5, Invoices: 1, Payers: 1, PayerCents: 5, New: 1},
 		{TemplateID: unattributedTemplateID, TemplateName: unattributedTemplateID, Count: 1, Cents: 3, Invoices: 1, Payers: 1, PayerCents: 3, New: 1},
 		{TemplateID: "azuracast", TemplateName: "AzuraCast", LifetimeCents: 986},
-		// dify's only invoice fell due 10 days ago and nothing came: lapsed this cycle.
-		{TemplateID: "dify", TemplateName: "Dify", InvoicesPrevious: 1, PayersPrevious: 1, Lapsed: 1},
+		// dify's only invoice fell due 10 days ago and nothing came: skipped, not yet lapsed.
+		{TemplateID: "dify", TemplateName: "Dify", InvoicesPrevious: 1, PayersPrevious: 1, Skipped: 1},
 	}
 	if len(got.ByTemplate) != len(want) {
 		t.Fatalf("byTemplate = %+v, want %+v", got.ByTemplate, want)
@@ -309,9 +310,9 @@ func TestChainPayersLinksInvoicesOnBillingCycle(t *testing.T) {
 	if c := byFirst["08-11 15:11"]; c.Invoices != 2 || c.Status != "returning" {
 		t.Errorf("30-day pair not chained: %+v", c)
 	}
-	// Aug 3 was due Sep 3 and nothing came within grace by Sep 11: lapsed. Sep 2 is a new payer.
-	if c := byFirst["08-03 14:46"]; c.Invoices != 1 || c.Status != "lapsed" || !c.NextDueAt.Equal(at("2026-09-03 14:46")) {
-		t.Errorf("unmatched old invoice should be lapsed: %+v", c)
+	// Aug 3 was due Sep 3 and nothing came within grace by Sep 11: skipped, due again Oct 3. Sep 2 is a new payer.
+	if c := byFirst["08-03 14:46"]; c.Invoices != 1 || c.Status != "skipped" || !c.NextDueAt.Equal(at("2026-10-03 14:46")) {
+		t.Errorf("unmatched old invoice should be skipped: %+v", c)
 	}
 	if c := byFirst["09-02 12:58"]; c.Invoices != 1 || c.Status != "new" {
 		t.Errorf("unmatched recent invoice should be new: %+v", c)
@@ -320,10 +321,40 @@ func TestChainPayersLinksInvoicesOnBillingCycle(t *testing.T) {
 	if c := chainPayers("t", "T", invs[4:5], at("2026-09-04 12:00"))[0]; c.Status != "new" {
 		t.Errorf("want new within grace, got %s", c.Status)
 	}
-	// Two days past due the payer has churned: billing lands within minutes
-	// of cadence, so nothing more is coming.
-	if c := chainPayers("t", "T", invs[4:5], at("2026-09-05 12:00"))[0]; c.Status != "lapsed" {
-		t.Errorf("want lapsed past grace, got %s", c.Status)
+	// Two days past due the invoice isn't coming this cycle, which a month
+	// within the plan's included usage explains; two in a row it doesn't.
+	if c := chainPayers("t", "T", invs[4:5], at("2026-09-05 12:00"))[0]; c.Status != "skipped" {
+		t.Errorf("want skipped past grace, got %s", c.Status)
+	}
+	if c := chainPayers("t", "T", invs[4:5], at("2026-10-05 12:00"))[0]; c.Status != "lapsed" {
+		t.Errorf("want lapsed after two missed invoices, got %s", c.Status)
+	}
+}
+
+func TestChainPayersJoinsAcrossOneSkippedCycle(t *testing.T) {
+	at := func(s string) time.Time {
+		v, err := time.Parse("2006-01-02 15:04", s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	first, second := invoice{Start: at("2026-07-10 09:00"), Cents: 50}, invoice{Start: at("2026-08-10 09:02"), Cents: 8}
+	back, next := invoice{Start: at("2026-10-10 09:01"), Cents: 90}, invoice{Start: at("2026-11-10 09:00"), Cents: 95}
+	now := at("2026-11-20 00:00")
+
+	c := chainPayers("t", "T", []invoice{first, second, back, next}, now)
+	if len(c) != 1 || c[0].Status != "returning" || c[0].Invoices != 4 || c[0].TotalCents != 243 || c[0].LastCents != 95 ||
+		fmt.Sprint(c[0].Gaps) != "[2]" || !c[0].FirstAt.Equal(first.Start) || !c[0].NextDueAt.Equal(at("2026-12-10 09:00")) {
+		t.Errorf("one skipped cycle should stay one payer: %+v", c)
+	}
+	// Another new payer the day before: either could be the return.
+	if c := chainPayers("t", "T", []invoice{first, second, {Start: at("2026-10-09 02:00"), Cents: 5}, back, next}, now); len(c) != 3 {
+		t.Errorf("an ambiguous return must not join: %+v", c)
+	}
+	// Two skipped cycles: the old payer lapsed, the later one is new.
+	if c := chainPayers("t", "T", []invoice{first, second, next}, now); len(c) != 2 || c[0].Status != "lapsed" || c[1].Status != "new" {
+		t.Errorf("two skipped cycles must not join: %+v", c)
 	}
 }
 
@@ -396,7 +427,7 @@ func TestAccrualsCountAsEarningsNotWithdrawals(t *testing.T) {
 	}
 	// An accrual seen before the invoice fell due cannot be its billing.
 	credit := invoice{Start: at("2026-08-11 15:11"), Earliest: at("2026-08-11 15:11")}
-	if onCycle(credit, invoice{Start: at("2026-09-10 14:00"), Earliest: at("2026-09-10 04:00")}) {
+	if onCycle(credit, invoice{Start: at("2026-09-10 14:00"), Earliest: at("2026-09-10 04:00")}, 1) {
 		t.Error("linked an accrual seen before the credit's next invoice fell due")
 	}
 	// The Sep 10 accrual's billing window (Sep 10 10:00–20:00) holds the

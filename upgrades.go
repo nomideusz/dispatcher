@@ -580,8 +580,13 @@ func listTags(ctx context.Context, image string) ([]string, error) {
 		if err := getJSON(ctx, "https://api.github.com/repos/"+repo+"/releases/latest", &release); err != nil {
 			return nil, err
 		}
-		// v0.1.2 also as 0.1.2, so a pin written either way finds it.
-		return []string{release.TagName, strings.TrimPrefix(release.TagName, "v")}, nil
+		// v0.1.2 also as 0.1.2, so a pin written either way finds it, and a
+		// monorepo's n8n@3.6.5 as 3.6.5 (n8n 3 ships to Docker Hub, not npm).
+		bare := release.TagName
+		if i := strings.LastIndex(bare, "@"); i >= 0 {
+			bare = bare[i+1:]
+		}
+		return []string{release.TagName, strings.TrimPrefix(bare, "v")}, nil
 	}
 	if pkg, ok := strings.CutPrefix(image, "npm:"); ok {
 		var latest struct {

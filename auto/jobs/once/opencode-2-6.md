@@ -1,4 +1,4 @@
-# One-off: OpenCode 2.5.1 → newest aged 2.6.x (the Rust web UI)
+# One-off: OpenCode 2.5.1 → newest 2.6.x (the Rust web UI)
 
 The owner approved this on 2026-12-17 ("schedule the OpenCode one-off"). It runs on 2026-12-19 so 2.6.x has had two days to settle.
 
@@ -12,8 +12,8 @@ OpenCode 2.6.0 (2026-12-17 08:44Z) and 2.6.1 (12:59Z) replace the desktop app an
 OpenCode has 25 running instances (~$4.28/30d). The template is ~/dev/railway-templates/opencode (templateId 84eaad68-4b82-4232-bb39-3f3d07b834e6, code opencode-cloud). It's image-sourced: `.github/workflows/image.yml` builds `ghcr.io/two-workspaces/opencode:<sha>` and template-config.json pins it. `ARG OPENCODE_VERSION` in the Dockerfile sets the npm version. The `no-sshd` change is already in main (checked 12-17). OpenCode canaries are allowed: sshd is off without ROOT_PASSWORD/AUTHORIZED_KEYS. Don't set either.
 
 ## What to do
-1. **Choose the version.** Read the 2.6.x releases and the open issues since 12-17. Take the newest 2.6.x that is at least a day old and has no open regression about `opencode serve`, the web UI, sign-in/pairing, reverse proxies, or migrations. Note whether #72249 (or another JSPI removal) is in it.
-   - If an aged release drops the JSPI requirement, take it.
+1. **Choose the version.** Read the 2.6.x releases and the open issues since 12-17. Take the newest 2.6.x that has no open regression about `opencode serve`, the web UI, sign-in/pairing, reverse proxies, or migrations. Note whether #72249 (or another JSPI removal) is in it.
+   - If a release drops the JSPI requirement, take it.
    - If none does, still build and test it, but **don't push**. Leave the work on a branch `upg-2-6` (image built from the branch is fine) and report it. The owner decides whether to take the browser floor.
 2. **Test old → new on a held canary.** The procedure is in /home/nom/.claude/projects/-home-nom-dev-apps-dispatcher/memory/upgrade-push-workflow.md (lines 1–110, then grep "OpenCode"). In order:
    - `HOLD=1 canary.py opencode` (deploys the published 2.5.1).

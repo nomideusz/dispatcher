@@ -37,14 +37,20 @@ export interface CandidateGroup {
   note: string;
 }
 
-/** Another creator's template that builds from one of our repos: its
- * projects pay its creator, not us. */
+/** One external listing. Only direct matches have a repo. */
 export interface MarketCopy {
   id: string;
   name: string;
   code: string;
   creator: string;
   repo: string;
+  sources?: string[];
+  original?: string;
+  ourSources?: string[];
+  variables?: number;
+  defaults?: number;
+  readmeRepo?: string;
+  sameReadme?: boolean;
   activeProjects: number;
   recentProjects: number;
   createdAt: string;
@@ -77,6 +83,7 @@ export interface Candidates {
   fetchedAt: string | null;
   groups: CandidateGroup[];
   copies: MarketCopy[];
+  suspectedCopies: MarketCopy[];
   rivals: MarketRival[];
 }
 

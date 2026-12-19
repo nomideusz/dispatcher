@@ -339,18 +339,14 @@ function Held({
     });
   }
   const next: HeldItem[] = [];
-  // Someone else's template building from our code needs no one today, so it
-  // is a next step, not held red; every next step is a link in action blue.
-  const copies = candidates.data?.copies ?? [];
-  if (copies.length > 0) {
+  const direct = candidates.data?.copies.length ?? 0;
+  const suspected = candidates.data?.suspectedCopies?.length ?? 0;
+  if (direct || suspected) {
     next.push({
       key: "copies",
       text: (
         <Link to={`/templates${search}#copies`} className="text-primary underline">
-          {copies.length === 1
-            ? "1 template by someone else builds"
-            : `${fmtNum(copies.length)} templates by others build`}{" "}
-          from our code
+          Review copies · {fmtNum(direct)} direct, {fmtNum(suspected)} suspected
         </Link>
       ),
     });

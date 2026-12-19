@@ -40,7 +40,8 @@ type MarketTemplate struct {
 	CreatedAt time.Time
 	// OurRepo is a repo of ours that one of the template's services builds
 	// from, when there is one.
-	OurRepo string
+	OurRepo      string
+	CopyEvidence string
 }
 
 // CandidateMark is a verdict on a marketplace group: shortlist or skip,
@@ -83,12 +84,13 @@ var seedSkips = []string{
 const marketQuery = `query($after: String) {
 	templates(first: 500, after: $after) {
 		pageInfo { hasNextPage endCursor }
-		edges { node { id name code category description workspaceId isVerified projects activeProjects recentProjects health createdAt creator { name } serializedConfig } }
+		edges { node { id name code category description workspaceId isVerified projects activeProjects recentProjects health createdAt creator { name } readme serializedConfig } }
 	}
 }`
 
-func fetchMarket(ctx context.Context) ([]MarketTemplate, error) {
+func fetchMarket(ctx context.Context, ours map[string]bool) ([]MarketTemplate, error) {
 	fetchedAt := time.Now().UTC()
+	signals := map[string]copySignals{}
 	var rows []MarketTemplate
 	var after any
 	for {
@@ -115,6 +117,7 @@ func fetchMarket(ctx context.Context) ([]MarketTemplate, error) {
 						Creator        *struct {
 							Name string `json:"name"`
 						} `json:"creator"`
+						Readme string          `json:"readme"`
 						Config json.RawMessage `json:"serializedConfig"`
 					} `json:"node"`
 				} `json:"edges"`
@@ -126,8 +129,9 @@ func fetchMarket(ctx context.Context) ([]MarketTemplate, error) {
 		}
 		for _, e := range data.Templates.Edges {
 			n := e.Node
+			signals[n.ID] = readCopySignals(n.Config, n.Readme)
 			t := MarketTemplate{ID: n.ID, FetchedAt: fetchedAt, Name: n.Name, Code: n.Code, ActiveProjects: n.ActiveProjects, RecentProjects: n.RecentProjects,
-				Projects: n.Projects, Health: n.Health, Verified: n.Verified, CreatedAt: n.CreatedAt, OurRepo: ourRepo(n.Config)}
+				Projects: n.Projects, Health: n.Health, Verified: n.Verified, CreatedAt: n.CreatedAt, OurRepo: signals[n.ID].firstRepo()}
 			if n.Category != nil {
 				t.Category = *n.Category
 			}
@@ -143,51 +147,22 @@ func fetchMarket(ctx context.Context) ([]MarketTemplate, error) {
 			rows = append(rows, t)
 		}
 		if !data.Templates.PageInfo.HasNextPage {
+			matchCopies(rows, signals, ours)
 			return rows, nil
 		}
 		after = data.Templates.PageInfo.EndCursor
 	}
 }
 
-// ourRepoRe matches GitHub repos of the accounts our templates build from.
-var ourRepoRe = regexp.MustCompile(`(?i)github\.com/(two-workspaces|nomideusz)/[\w.-]+`)
-
-// bareRepoRe matches a repo source written as "owner/repo", the form a
-// template gets when its creator picks the repo in Railway's GitHub picker
-// rather than pasting a URL.
-var bareRepoRe = regexp.MustCompile(`^[\w.-]+/[\w.-]+$`)
-
-// ourRepo returns the first repo of ours a template's services build from.
-// A config that doesn't parse has none: one odd template must not fail the
-// whole read.
-func ourRepo(config json.RawMessage) string {
-	var c struct {
-		Services map[string]struct {
-			Source struct {
-				Repo  string `json:"repo"`
-				Image string `json:"image"`
-			} `json:"source"`
-		} `json:"services"`
-	}
-	if json.Unmarshal(config, &c) != nil {
-		return ""
-	}
-	for _, s := range c.Services {
-		repo := strings.TrimSpace(s.Source.Repo)
-		if bareRepoRe.MatchString(repo) {
-			repo = "github.com/" + repo
-		}
-		if m := ourRepoRe.FindString(repo + " " + ourImageRepo(s.Source.Image)); m != "" {
-			return m
-		}
-	}
-	return ""
-}
-
 func runMarketFetch(db *gorm.DB) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	rows, err := fetchMarket(ctx)
+	ours, err := ourTemplateIDs(db.WithContext(ctx))
+	if err != nil {
+		log.Printf("market fetch: catalog: %v", err)
+		return
+	}
+	rows, err := fetchMarket(ctx, ours)
 	if err != nil {
 		log.Printf("market fetch: %v", err)
 		return
@@ -356,9 +331,9 @@ func addCatalog(groups []*candidateGroup, catalog []struct{ TemplateID, Name str
 	return groups
 }
 
-// marketCopy is another creator's template that builds from our code:
-// its projects pay its creator, not us.
+// marketCopy is one external listing with its direct or circumstantial evidence.
 type marketCopy struct {
+	copyEvidence
 	ID             string    `json:"id"`
 	Name           string    `json:"name"`
 	Code           string    `json:"code"`
@@ -370,10 +345,11 @@ type marketCopy struct {
 }
 
 type candidatesResponse struct {
-	FetchedAt *time.Time        `json:"fetchedAt"`
-	Groups    []*candidateGroup `json:"groups"`
-	Copies    []marketCopy      `json:"copies"`
-	Rivals    []marketRival     `json:"rivals"`
+	FetchedAt       *time.Time        `json:"fetchedAt"`
+	Groups          []*candidateGroup `json:"groups"`
+	Copies          []marketCopy      `json:"copies"`
+	SuspectedCopies []marketCopy      `json:"suspectedCopies"`
+	Rivals          []marketRival     `json:"rivals"`
 }
 
 // rivalWindow is how far back Rivals looks for new templates.
@@ -474,8 +450,8 @@ func handleCandidates(db *gorm.DB) http.HandlerFunc {
 			fail(err)
 			return
 		}
-		var ids []string
-		if err := db.WithContext(ctx).Raw("SELECT DISTINCT template_id FROM template_snapshots").Scan(&ids).Error; err != nil {
+		ours, err := ourTemplateIDs(db.WithContext(ctx))
+		if err != nil {
 			fail(err)
 			return
 		}
@@ -492,26 +468,16 @@ func handleCandidates(db *gorm.DB) http.HandlerFunc {
 			fail(err)
 			return
 		}
-		ours := make(map[string]bool, len(ids))
-		for _, id := range ids {
-			ours[id] = true
-		}
 		marked := make(map[string]CandidateMark, len(marks))
 		for _, m := range marks {
 			marked[m.Key] = m
 		}
 
-		resp := candidatesResponse{Groups: []*candidateGroup{}, Copies: []marketCopy{}, Rivals: []marketRival{}}
+		resp := candidatesResponse{Groups: []*candidateGroup{}, Rivals: []marketRival{}}
 		if len(rows) > 0 {
 			resp.FetchedAt = &rows[0].FetchedAt
 		}
-		for _, t := range rows {
-			if t.OurRepo != "" && !ours[t.ID] {
-				resp.Copies = append(resp.Copies, marketCopy{ID: t.ID, Name: t.Name, Code: t.Code, Creator: t.Creator, Repo: t.OurRepo,
-					ActiveProjects: t.ActiveProjects, RecentProjects: t.RecentProjects, CreatedAt: t.CreatedAt})
-			}
-		}
-		sort.Slice(resp.Copies, func(i, j int) bool { return resp.Copies[i].CreatedAt.After(resp.Copies[j].CreatedAt) })
+		resp.Copies, resp.SuspectedCopies = marketCopies(rows, ours)
 		groups := addCatalog(groupMarket(rows, ours), catalog)
 		if resp.FetchedAt != nil {
 			resp.Rivals = marketRivals(rows, groups, ours, *resp.FetchedAt)

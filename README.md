@@ -128,6 +128,28 @@ dates, and a day-by-day activity list.
 
 Background collection, auto-withdraw, weekly summaries, and notification delivery assume the app runs as a single process. Running multiple replicas can duplicate cron work and notifications.
 
+## Copies
+
+The daily marketplace read at 06:20 UTC checks public listings outside our
+workspace. Templates and the Money page use the same two lists from
+`dispatcherctl get /api/candidates`.
+
+- `copies` lists direct GitHub or GHCR references to two-workspaces or
+  nomideusz. `sources` preserves image tags and digests. The package page
+  can show a newer version than the one the template requests.
+- `suspectedCopies` lists newer templates for manual review. A match needs
+  identical README text of at least 100 words after whitespace normalization,
+  or an exact set of at least six service variable names seen at most three
+  times in the market, with at least two identical nonempty defaults. The
+  settings check also requires the same normalized app name or a README
+  reference to one of our accounts. It skips third-party services in our
+  stacks when we have our own source.
+
+These are signals of reuse. They cannot establish who wrote the code or
+whether a creator had permission. A fork that rewrites both its settings
+and its README can go undetected. The database keeps the evidence counts
+and source references, without saving variable defaults or README bodies.
+
 ## Public catalog and readme links
 
 `GET /api/catalog` needs no login. It lists the latest sample's published

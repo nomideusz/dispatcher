@@ -4,7 +4,7 @@ import { DOCKET, DocketCell, Fig, Section } from "~/components/page";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableMeter, TableRow, TableRowHead, useSort } from "~/components/ui/table";
-import { fmtAgo, fmtDay, fmtNum, fmtUsd, shortNames } from "~/lib/format";
+import { fmtAgo, fmtDay, fmtDayTime, fmtNum, fmtUsd, shortNames } from "~/lib/format";
 import { cn } from "~/lib/utils";
 import type { TimelineTemplate } from "~/queries/analytics";
 import { type CandidateGroup, candidatesQuery, type MarketCopy, type MarketRival, useMarkCandidate } from "~/queries/candidates";
@@ -367,30 +367,71 @@ function Originals({ groups, templates }: { groups: CandidateGroup[]; templates:
   );
 }
 
-/** Other creators' templates built from our repos. Their projects pay them,
- * and they run whatever we push to main. */
-export function Copies({ copies }: { copies: MarketCopy[] }) {
-  if (copies.length === 0) return null;
+const copyLink = "inline-block min-h-6 font-medium text-primary underline underline-offset-3 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2";
+const listingUrl = (code: string) => `https://railway.com/deploy/${encodeURIComponent(code)}`;
+
+export function Copies({ copies, suspected }: { copies: MarketCopy[]; suspected: MarketCopy[] }) {
+  if (!copies.length && !suspected.length) {
+    return <p className="text-sm">No direct reuse or suspected copies in this check.</p>;
+  }
   return (
-    <div className="space-y-2">
-      <div className="text-sm font-medium text-(--viz-caution)">
-        {copies.length === 1 ? "1 template by someone else builds" : `${fmtNum(copies.length)} templates by others build`} from our code
-      </div>
-      <ul className="space-y-1 text-sm">
-        {copies.map((c) => (
-          <li key={c.id} className="flex flex-wrap items-baseline gap-x-2">
-            <a
-              href={`https://railway.com/deploy/${c.code}`}
-              target="_blank"
-              rel="noreferrer"
-              className="font-medium hover:underline"
-            >
-              {c.name}
-            </a>
-            <span className="text-xs text-muted-foreground">
-              by {c.creator || "unknown creator"} · {c.repo.replace(/^github\.com\//i, "")} · published{" "}
-              {fmtDay(c.createdAt)} · {fmtNum(c.activeProjects)} active projects, {fmtNum(c.recentProjects)} recent
-            </span>
+    <div className="space-y-6">
+      <CopyList rows={copies} direct />
+      <CopyList rows={suspected} />
+    </div>
+  );
+}
+
+function CopyList({ rows, direct = false }: { rows: MarketCopy[]; direct?: boolean }) {
+  if (!rows.length) return null;
+  const active = rows.reduce((sum, row) => sum + row.activeProjects, 0);
+  return (
+    <div>
+      <h3 className="flex flex-wrap items-baseline gap-x-3 font-semibold">
+        {direct ? "Direct reuse" : "Suspected copies"}
+        <span className="text-sm font-normal text-muted-foreground">
+          <Fig>{fmtNum(rows.length)}</Fig> {rows.length === 1 ? "listing" : "listings"} ·{" "}
+          <Fig>{fmtNum(active)}</Fig> active {active === 1 ? "project" : "projects"}
+        </span>
+      </h3>
+      <p className="mb-1 text-sm text-muted-foreground">
+        {direct
+          ? "These listings use our repositories or images. A fixed tag can keep an older build in use."
+          : "Compare these newer listings with ours. Matching settings or README text alone can’t prove copying."}
+      </p>
+      <ul className="divide-y border-y text-sm">
+        {rows.map((c) => (
+          <li key={c.id} className="grid items-baseline gap-x-4 gap-y-1 py-2 wrap-anywhere md:grid-cols-12">
+            <div className="md:col-span-4">
+              <a href={listingUrl(c.code)} target="_blank" rel="noreferrer" className={copyLink}>{c.name || c.code}</a>
+              <span className="ml-2 text-muted-foreground">by {c.creator || "unknown creator"}</span>
+              <div className="text-xs text-muted-foreground">
+                Created <Fig>{fmtDayTime(c.createdAt)} UTC</Fig>
+              </div>
+            </div>
+            <div className="md:col-span-6">
+              {direct ? (
+                (c.sources ?? [c.repo]).map((source) => <div className="tabular-nums" key={source}>{source}</div>)
+              ) : (
+                <div>
+                  {c.sameReadme && "Same README text"}
+                  {c.variables && <><Fig>{c.variables}</Fig> matching variable names · <Fig>{c.defaults}</Fig> identical defaults</>}
+                  {c.readmeRepo && <> · README cites <Fig>{c.readmeRepo}</Fig></>}
+                </div>
+              )}
+              {c.original && (
+                <div className="text-xs text-muted-foreground">
+                  Ours · <a href={listingUrl(c.original)} target="_blank" rel="noreferrer" className={cn(copyLink, "tabular-nums")}>{c.original}</a>
+                  {direct && c.ourSources?.map((source) => (
+                    <span key={source}> · {c.sources?.includes(source) ? "same source" : <Fig>{source}</Fig>}</span>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="flex gap-x-3 text-muted-foreground md:col-span-2 md:flex-col md:text-right">
+              <span className="text-foreground"><Fig>{fmtNum(c.activeProjects)}</Fig> active</span>
+              <span><Fig>{fmtNum(c.recentProjects)}</Fig> recent</span>
+            </div>
           </li>
         ))}
       </ul>

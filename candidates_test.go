@@ -96,7 +96,7 @@ func TestOurRepo(t *testing.T) {
 		`"not an object"`: "",
 		`null`:            "",
 	} {
-		if got := ourRepo(json.RawMessage(config)); got != want {
+		if got := readCopySignals(json.RawMessage(config), "").firstRepo(); got != want {
 			t.Errorf("ourRepo(%s) = %q, want %q", config, got, want)
 		}
 	}

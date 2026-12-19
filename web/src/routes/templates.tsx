@@ -4,7 +4,7 @@ import { PageHeader, Section, useHashFollow } from "~/components/page";
 import { RangeToggle, useRangeDays } from "~/components/range-toggle";
 import { TemplatesTable } from "~/components/templates-table";
 import { Skeleton } from "~/components/ui/skeleton";
-import { fmtAgo } from "~/lib/format";
+import { fmtAgo, fmtDayTime } from "~/lib/format";
 import { timelineQuery, verdictsQuery } from "~/queries/analytics";
 import { candidatesQuery } from "~/queries/candidates";
 import { payoutHistoryQuery } from "~/queries/payouts";
@@ -22,9 +22,9 @@ export default function Templates() {
   const verdicts = useQuery(verdictsQuery);
   const data = timeline.data;
   const byTemplate = payouts.data?.byTemplate;
-  const copies = candidates.data?.copies ?? [];
+  const market = candidates.data;
   // The Held tray on Money links to #t-<id> rows and to #copies.
-  useHashFollow(!!data && candidates.isFetched);
+  useHashFollow(timeline.isFetched && candidates.isFetched);
 
   return (
     <main className="viz shell space-y-6 py-6">
@@ -50,26 +50,31 @@ export default function Templates() {
       )}
 
       {data && (
-        <>
-          <Section
-            id="catalog"
-            title="Catalog"
-            text={`Every template with its numbers${data.window.days === 30 ? ", over the last 30 days" : `. New and Earned cover the last ${data.window.days} days; $/running the last 30`}. Point at or tap a column name for what it counts; open a row for its health, use and kickback over time.`}
-          >
-            <TemplatesTable templates={data.templates} byTemplate={byTemplate} dates={data.points.map((p) => p.date)} trackedSince={data.trackedSince} verdicts={verdicts.data} />
-          </Section>
-
-          {copies.length > 0 && (
-            <Section
-              id="copies"
-              title="Copies"
-              text="Templates by other creators that build from our repos. Their projects pay their creator, not us, yet they build whatever we push to main."
-            >
-              <Copies copies={copies} />
-            </Section>
-          )}
-        </>
+        <Section
+          id="catalog"
+          title="Catalog"
+          text={`Every template with its numbers${data.window.days === 30 ? ", over the last 30 days" : `. New and Earned cover the last ${data.window.days} days; $/running the last 30`}. Point at or tap a column name for what it counts; open a row for its health, use and kickback over time.`}
+        >
+          <TemplatesTable templates={data.templates} byTemplate={byTemplate} dates={data.points.map((p) => p.date)} trackedSince={data.trackedSince} verdicts={verdicts.data} />
+        </Section>
       )}
+
+      <Section
+        id="copies"
+        title="Copies"
+        text={market?.fetchedAt
+          ? `Railway marketplace checked ${fmtDayTime(market.fetchedAt)} UTC. Active projects are still up. Recent projects started in the last 90 days.`
+          : "The daily marketplace check looks for other listings that reuse our work."}
+      >
+        {candidates.isPending && <Skeleton className="h-16 w-full" />}
+        {candidates.isError && (
+          <p role="alert" className="text-sm text-(--viz-critical)">
+            Couldn&apos;t load the latest check. Reload to try again.
+          </p>
+        )}
+        {market && !market.fetchedAt && <p className="text-sm">Waiting for the first marketplace check.</p>}
+        {market?.fetchedAt && <Copies copies={market.copies} suspected={market.suspectedCopies ?? []} />}
+      </Section>
     </main>
   );
 }

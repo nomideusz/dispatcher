@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-10-25T18:52:31+00:00",
+  "generatedAt": "2026-12-19T12:58:50+00:00",
   "title": "Design System: Dispatcher",
   "extensions": {
     "colorMeta": {
@@ -16,7 +16,8 @@
           "#b9b4a3",
           "#d8d3c3",
           "#f6f4ee"
-        ]
+        ],
+        "canonical": "#f6f4ee"
       },
       "navy-ink": {
         "role": "neutral",
@@ -30,11 +31,23 @@
           "#8792aa",
           "#b1b9cb",
           "#dde1ea"
-        ]
+        ],
+        "canonical": "#1d2433"
       },
       "ink-light": {
         "role": "neutral",
-        "displayName": "Ink, Set Lighter"
+        "displayName": "Ink, Set Lighter",
+        "tonalRamp": [
+          "#090b11",
+          "#202531",
+          "#3a4254",
+          "#596175",
+          "#798297",
+          "#9ca5ba",
+          "#c4c9d6",
+          "#edeef2"
+        ],
+        "canonical": "#4b5366"
       },
       "carbon": {
         "role": "neutral",
@@ -48,23 +61,68 @@
           "#c4b998",
           "#e8e1cf",
           "#f6f2e6"
-        ]
+        ],
+        "canonical": "#e8e1cf"
       },
       "carbon-well": {
         "role": "neutral",
-        "displayName": "Carbon Well"
+        "displayName": "Carbon Well",
+        "tonalRamp": [
+          "#0d0b07",
+          "#28251d",
+          "#464235",
+          "#666154",
+          "#878274",
+          "#aaa597",
+          "#ccc9c0",
+          "#efeeec"
+        ],
+        "canonical": "#ece6d7"
       },
       "hairline": {
         "role": "neutral",
-        "displayName": "Hairline"
+        "displayName": "Hairline",
+        "tonalRamp": [
+          "#0d0b07",
+          "#28251c",
+          "#474233",
+          "#666152",
+          "#888272",
+          "#aaa595",
+          "#ccc9bf",
+          "#efeeeb"
+        ],
+        "canonical": "#cdc7b6"
       },
       "field-rule": {
         "role": "neutral",
-        "displayName": "Field Rule"
+        "displayName": "Field Rule",
+        "tonalRamp": [
+          "#0d0b07",
+          "#28251b",
+          "#464233",
+          "#666152",
+          "#878272",
+          "#aaa594",
+          "#ccc9bf",
+          "#efeeeb"
+        ],
+        "canonical": "#a9a493"
       },
       "top-sheet": {
         "role": "neutral",
-        "displayName": "Top Sheet"
+        "displayName": "Top Sheet",
+        "tonalRamp": [
+          "#0b0b0a",
+          "#262523",
+          "#43423f",
+          "#62615e",
+          "#83827f",
+          "#a6a5a1",
+          "#cac9c7",
+          "#eeeeee"
+        ],
+        "canonical": "#fbfaf6"
       },
       "action-blue": {
         "role": "primary",
@@ -78,7 +136,8 @@
           "#8db8f2",
           "#b9d3f7",
           "#e3eefc"
-        ]
+        ],
+        "canonical": "#1f56a3"
       },
       "held-red": {
         "role": "secondary",
@@ -92,7 +151,8 @@
           "#ec8a7e",
           "#f4b6ad",
           "#fbe3df"
-        ]
+        ],
+        "canonical": "#b23a2e"
       },
       "running-green": {
         "role": "secondary",
@@ -106,7 +166,8 @@
           "#6fbf97",
           "#a6dbc0",
           "#dcf2e6"
-        ]
+        ],
+        "canonical": "#2d6a4f"
       },
       "caution-ochre": {
         "role": "tertiary",
@@ -120,63 +181,218 @@
           "#d9b04a",
           "#ead18c",
           "#f8edcf"
-        ]
+        ],
+        "canonical": "#7d560c"
       },
       "series-teal": {
         "role": "tertiary",
-        "displayName": "Series Teal"
+        "displayName": "Series Teal",
+        "tonalRamp": [
+          "#000e12",
+          "#012b32",
+          "#064b56",
+          "#196d7b",
+          "#428f9e",
+          "#68b2c1",
+          "#a8d2db",
+          "#e5f1f4"
+        ],
+        "canonical": "#2e7d8c"
       },
       "series-ochre": {
         "role": "tertiary",
-        "displayName": "Series Ochre"
+        "displayName": "Series Ochre",
+        "tonalRamp": [
+          "#120900",
+          "#332102",
+          "#583c09",
+          "#815806",
+          "#a87826",
+          "#cc9b50",
+          "#e1c49a",
+          "#f6ede0"
+        ],
+        "canonical": "#9a6b12"
       },
       "series-plum": {
         "role": "tertiary",
-        "displayName": "Series Plum"
+        "displayName": "Series Plum",
+        "tonalRamp": [
+          "#150414",
+          "#391437",
+          "#60285d",
+          "#83487f",
+          "#a669a2",
+          "#ca8cc5",
+          "#e1bbdd",
+          "#f6eaf5"
+        ],
+        "canonical": "#8a4f86"
       },
       "series-other": {
         "role": "tertiary",
-        "displayName": "Series Other"
+        "displayName": "Series Other",
+        "tonalRamp": [
+          "#0d0b07",
+          "#28251b",
+          "#474232",
+          "#676151",
+          "#888271",
+          "#aba594",
+          "#cdc9bf",
+          "#efeeeb"
+        ],
+        "canonical": "#8b8574"
       },
       "carbon-copy-ground": {
         "role": "neutral",
-        "displayName": "Carbon Copy Ground (dark)"
+        "displayName": "Carbon Copy Ground (dark)",
+        "tonalRamp": [
+          "#090b10",
+          "#21252e",
+          "#3b4250",
+          "#5a6170",
+          "#7b8392",
+          "#9da5b5",
+          "#c4c9d3",
+          "#edeef1"
+        ],
+        "canonical": "#141a26"
       },
       "carbon-copy-ink": {
         "role": "neutral",
-        "displayName": "Carbon Copy Ink (dark)"
+        "displayName": "Carbon Copy Ink (dark)",
+        "tonalRamp": [
+          "#0c0b09",
+          "#272520",
+          "#45423a",
+          "#646158",
+          "#868279",
+          "#a8a59c",
+          "#cbc9c3",
+          "#efeeed"
+        ],
+        "canonical": "#f1ede3"
       },
       "carbon-copy-ink-light": {
         "role": "neutral",
-        "displayName": "Carbon Copy Ink, Lighter (dark)"
+        "displayName": "Carbon Copy Ink, Lighter (dark)",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#23252a",
+          "#3f4249",
+          "#5e6169",
+          "#7f828b",
+          "#a1a5ad",
+          "#c7c9ce",
+          "#eeeef0"
+        ],
+        "canonical": "#bcc0c9"
       },
       "carbon-copy-tray": {
         "role": "neutral",
-        "displayName": "Carbon Copy Tray (dark)"
+        "displayName": "Carbon Copy Tray (dark)",
+        "tonalRamp": [
+          "#080b11",
+          "#1f2532",
+          "#384255",
+          "#576176",
+          "#778398",
+          "#9aa5bb",
+          "#c2c9d7",
+          "#eceef3"
+        ],
+        "canonical": "#222b3d"
       },
       "carbon-copy-rule": {
         "role": "neutral",
-        "displayName": "Carbon Copy Rule (dark)"
+        "displayName": "Carbon Copy Rule (dark)",
+        "tonalRamp": [
+          "#080b12",
+          "#1e2534",
+          "#374259",
+          "#55617a",
+          "#76829c",
+          "#98a5c0",
+          "#c1c9da",
+          "#eceef4"
+        ],
+        "canonical": "#354057"
       },
       "carbon-copy-sheet": {
         "role": "neutral",
-        "displayName": "Carbon Copy Sheet (dark)"
+        "displayName": "Carbon Copy Sheet (dark)",
+        "tonalRamp": [
+          "#080b10",
+          "#1f2530",
+          "#394253",
+          "#586273",
+          "#798395",
+          "#9ba5b8",
+          "#c3c9d5",
+          "#eceef2"
+        ],
+        "canonical": "#1c2433"
       },
       "carbon-copy-bar": {
         "role": "neutral",
-        "displayName": "Carbon Copy Bar (dark)"
+        "displayName": "Carbon Copy Bar (dark)",
+        "tonalRamp": [
+          "#090b0f",
+          "#21252c",
+          "#3c424d",
+          "#5b626d",
+          "#7c838f",
+          "#9ea5b2",
+          "#c5c9d1",
+          "#edeef1"
+        ],
+        "canonical": "#0d121b"
       },
       "carbon-copy-action": {
         "role": "primary",
-        "displayName": "Action Blue (dark)"
+        "displayName": "Action Blue (dark)",
+        "tonalRamp": [
+          "#020b1b",
+          "#0c2545",
+          "#1b4274",
+          "#3b6297",
+          "#5b84bb",
+          "#7ea7df",
+          "#b2cbed",
+          "#e7effa"
+        ],
+        "canonical": "#8db8f2"
       },
       "carbon-copy-held": {
         "role": "secondary",
-        "displayName": "Held Red (dark)"
+        "displayName": "Held Red (dark)",
+        "tonalRamp": [
+          "#1c0302",
+          "#460d0a",
+          "#751e19",
+          "#9a4138",
+          "#c06358",
+          "#e6877b",
+          "#f4b8b0",
+          "#fde9e7"
+        ],
+        "canonical": "#ec8a7e"
       },
       "carbon-copy-running": {
         "role": "secondary",
-        "displayName": "Running Green (dark)"
+        "displayName": "Running Green (dark)",
+        "tonalRamp": [
+          "#000f07",
+          "#022d1c",
+          "#094f34",
+          "#1c724e",
+          "#44956f",
+          "#6ab891",
+          "#a9d5bd",
+          "#e5f2eb"
+        ],
+        "canonical": "#6fbf97"
       }
     },
     "typographyMeta": {
@@ -186,7 +402,7 @@
       },
       "headline": {
         "displayName": "Page Title",
-        "purpose": "Today, Decide, Payouts."
+        "purpose": "Page titles such as Money, Templates and Health."
       },
       "title": {
         "displayName": "Section Title",
@@ -198,7 +414,7 @@
       },
       "body": {
         "displayName": "Body",
-        "purpose": "Descriptions, held reasons, dialog copy; descriptions max 75ch."
+        "purpose": "Descriptions, held reasons and dialog copy. Section descriptions span up to 56ch."
       },
       "figure": {
         "displayName": "Figure",
@@ -235,11 +451,6 @@
         "name": "dialog",
         "value": "100ms fade + zoom-in-95",
         "purpose": "Dialog and scrim enter/exit."
-      },
-      {
-        "name": "scroll-fade",
-        "value": "2.5rem bottom mask, scroll-driven",
-        "purpose": "Scroll boxes fade their bottom edge while more rows remain."
       }
     ],
     "breakpoints": [
@@ -254,6 +465,10 @@
       {
         "name": "lg",
         "value": "1024px"
+      },
+      {
+        "name": "xl",
+        "value": "1280px"
       },
       {
         "name": "shell-max",
@@ -276,7 +491,7 @@
       "refersTo": "button-ghost",
       "description": "The default quiet action; bar controls and table tools.",
       "html": "<button class=\"ds-btn-ghost\">Notifications</button>",
-      "css": ".ds-btn-ghost{font-family:'IBM Plex Sans Condensed',ui-sans-serif,system-ui,sans-serif;height:32px;padding:0 10px;border:1px solid transparent;border-radius:0;background:transparent;color:var(--foreground,#1d2433);font-size:14px;font-weight:500;cursor:pointer}.ds-btn-ghost:hover{background:var(--muted,#ece6d7)}.ds-btn-ghost:focus-visible{outline:none;box-shadow:0 0 0 3px color-mix(in oklab,var(--ring,#1f56a3) 50%,transparent)}"
+      "css": ".ds-btn-ghost{font-family:'IBM Plex Sans Condensed',ui-sans-serif,system-ui,sans-serif;height:32px;padding:0 10px;border:1px solid transparent;border-radius:0;background:transparent;color:var(--foreground,#1d2433);font-size:14px;font-weight:500;cursor:pointer}.ds-btn-ghost:hover{background:var(--muted,#ece6d7)}.ds-btn-ghost:focus-visible{outline:none;box-shadow:0 0 0 3px color-mix(in oklab,var(--ring,#1f56a3) 50%,transparent)}.ds-btn-ghost:active{transform:translateY(1px)}"
     },
     {
       "name": "Filter Chips",
@@ -291,8 +506,8 @@
       "kind": "custom",
       "refersTo": "range-toggle",
       "description": "Segmented day range in a carbon well; active segment lifted onto paper.",
-      "html": "<div class=\"ds-range\" role=\"group\"><button>7d</button><button aria-pressed=\"true\">30d</button><button>90d</button></div>",
-      "css": ".ds-range{display:inline-flex;padding:2px;border:1px solid var(--border,#cdc7b6);background:var(--muted,#ece6d7)}.ds-range button{font-family:'IBM Plex Mono',ui-monospace,monospace;letter-spacing:-0.02em;height:28px;min-width:44px;padding:0 8px;border:0;background:transparent;color:var(--muted-foreground,#4b5366);font-size:12px;font-weight:500;cursor:pointer}.ds-range button:hover{color:var(--foreground,#1d2433)}.ds-range button[aria-pressed=true]{background:var(--background,#f6f4ee);color:var(--foreground,#1d2433);box-shadow:0 0 0 1px color-mix(in oklab,var(--foreground,#1d2433) 25%,transparent)}.ds-range button:focus-visible{outline:2px solid var(--ring,#1f56a3)}"
+      "html": "<div class=\"ds-range\" role=\"group\" aria-label=\"Time range\"><button aria-pressed=\"false\">7d</button><button aria-pressed=\"true\">30d</button><button aria-pressed=\"false\">90d</button><button aria-pressed=\"false\">All</button></div>",
+      "css": ".ds-range{display:inline-flex;padding:2px;border:1px solid var(--border,#cdc7b6);background:var(--muted,#ece6d7)}.ds-range button{font-family:'IBM Plex Mono',ui-monospace,monospace;letter-spacing:-0.02em;height:28px;min-width:44px;padding:0 8px;border:0;background:transparent;color:var(--muted-foreground,#4b5366);font-size:12px;font-weight:500;cursor:pointer}.ds-range button:hover{color:var(--foreground,#1d2433)}.ds-range button[aria-pressed=true]{background:var(--background,#f6f4ee);color:var(--foreground,#1d2433);box-shadow:0 0 0 1px color-mix(in oklab,var(--foreground,#1d2433) 25%,transparent)}.ds-range button:focus-visible{outline:2px solid var(--ring,#1f56a3)}@media(pointer:coarse){.ds-range button{height:36px}}"
     },
     {
       "name": "Text Field",
@@ -306,9 +521,9 @@
       "name": "Navy Bar",
       "kind": "nav",
       "refersTo": "nav-bar",
-      "description": "Sticky top bar; stamp wordmark, pages marked by a 3px bottom rule.",
-      "html": "<header class=\"ds-bar\"><span class=\"ds-mark\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"currentColor\"><rect x=\"1\" y=\"3\" width=\"8\" height=\"2\"/><rect x=\"7\" y=\"7\" width=\"8\" height=\"2\"/><rect x=\"1\" y=\"11\" width=\"8\" height=\"2\"/></svg>Dispatcher</span><nav><a href=\"#\" aria-current=\"page\">Today</a><a href=\"#\">Decide</a><a href=\"#\">Payouts</a></nav></header>",
-      "css": ".ds-bar{font-family:'IBM Plex Sans Condensed',ui-sans-serif,system-ui,sans-serif;display:flex;align-items:center;gap:40px;height:56px;padding:0 24px;background:var(--bar,#1d2433);color:var(--bar-foreground,#f6f4ee)}.ds-mark{display:flex;align-items:center;gap:8px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}.ds-bar nav{display:flex;gap:28px;height:100%}.ds-bar a{display:flex;align-items:center;border-top:3px solid transparent;border-bottom:3px solid transparent;color:color-mix(in oklab,var(--bar-foreground,#f6f4ee) 72%,transparent);font-size:14px;font-weight:500;text-decoration:none}.ds-bar a:hover{color:var(--bar-foreground,#f6f4ee)}.ds-bar a[aria-current=page]{color:var(--bar-foreground,#f6f4ee);border-bottom-color:currentColor}.ds-bar a:focus-visible{outline:2px solid #8db8f2}"
+      "description": "At desktop widths the bar sticks to the top. On narrow screens the page links scroll in a second row.",
+      "html": "<header class=\"ds-bar\"><span class=\"ds-mark\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"currentColor\"><rect x=\"1\" y=\"3\" width=\"8\" height=\"2\"/><rect x=\"7\" y=\"7\" width=\"8\" height=\"2\"/><rect x=\"1\" y=\"11\" width=\"8\" height=\"2\"/></svg>Dispatcher</span><nav aria-label=\"Pages\"><a href=\"/\" aria-current=\"page\">Money</a><a href=\"/templates\">Templates</a><a href=\"/health\">Health</a><a href=\"/upgrades\">Upgrades</a><a href=\"/patterns\">Patterns</a><a href=\"/candidates\">Candidates</a><a href=\"/search\">Search</a><a href=\"/race\">Race</a><a href=\"/research\">Research</a><a href=\"/automation\">Automation</a></nav></header>",
+      "css": ".ds-bar{font-family:'IBM Plex Sans Condensed',ui-sans-serif,system-ui,sans-serif;display:flex;align-items:center;gap:40px;height:56px;padding:0 24px;background:var(--bar,#1d2433);color:var(--bar-foreground,#f6f4ee)}.ds-mark{display:flex;align-items:center;gap:8px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}.ds-bar nav{display:flex;gap:28px;height:100%;overflow-x:auto;white-space:nowrap}.ds-bar a{display:flex;align-items:center;border-top:3px solid transparent;border-bottom:3px solid transparent;color:color-mix(in oklab,var(--bar-foreground,#f6f4ee) 72%,transparent);font-size:14px;font-weight:500;text-decoration:none}.ds-bar a:hover{color:var(--bar-foreground,#f6f4ee)}.ds-bar a[aria-current=page]{color:var(--bar-foreground,#f6f4ee);border-bottom-color:currentColor}.ds-bar a:focus-visible{outline:2px solid #8db8f2;outline-offset:-2px}@media(max-width:1023px){.ds-bar{flex-wrap:wrap;gap:0;height:auto}.ds-mark{height:56px}.ds-bar nav{width:100%;height:44px;gap:20px}}"
     },
     {
       "name": "Docket Strip",
@@ -316,7 +531,7 @@
       "refersTo": "docket-cell",
       "description": "Four hairline-boxed cells with mono display figures; replaces KPI cards.",
       "html": "<section class=\"ds-docket\"><div><b>Today · UTC</b><strong>$1.97</strong><p>$20.38 yesterday</p></div><div><b>Last 30 days</b><strong>$184.42</strong><p><em>+55.1%</em> on the previous 30</p></div><div><b>Balance</b><strong>$252.53</strong><p>Withdrawable · auto-withdraw is off</p></div><div><b>Templates</b><strong>128</strong><p>1,176 active projects</p></div></section>",
-      "css": ".ds-docket{font-family:'IBM Plex Sans Condensed',ui-sans-serif,system-ui,sans-serif;display:grid;grid-template-columns:repeat(4,1fr);gap:1px;border:1px solid var(--border,#cdc7b6);background:var(--border,#cdc7b6);color:var(--foreground,#1d2433)}.ds-docket>div{background:var(--background,#f6f4ee);padding:16px 20px}.ds-docket b{display:block;font-size:14px;font-weight:600}.ds-docket strong{display:block;margin:6px 0;font-family:'IBM Plex Mono',ui-monospace,monospace;letter-spacing:-0.02em;font-size:34px;line-height:1;font-weight:600}.ds-docket p{margin:0;font-size:14px;color:var(--muted-foreground,#4b5366)}.ds-docket em{font-style:normal;color:#2d6a4f}"
+      "css": ".ds-docket{font-family:'IBM Plex Sans Condensed',ui-sans-serif,system-ui,sans-serif;display:grid;grid-template-columns:repeat(4,1fr);gap:1px;border:1px solid var(--border,#cdc7b6);background:var(--border,#cdc7b6);color:var(--foreground,#1d2433)}.ds-docket>div{background:var(--background,#f6f4ee);padding:16px 20px}.ds-docket b{display:block;font-size:14px;font-weight:600}.ds-docket strong{display:block;margin:6px 0;font-family:'IBM Plex Mono',ui-monospace,monospace;letter-spacing:-0.02em;font-size:34px;line-height:1;font-weight:600}.ds-docket p{margin:0;font-size:14px;color:var(--muted-foreground,#4b5366)}.ds-docket em{font-style:normal;color:#2d6a4f}@media(max-width:1023px){.ds-docket{grid-template-columns:repeat(2,1fr)}}@media(max-width:639px){.ds-docket>div{padding:16px}.ds-docket strong{font-size:26px}}"
     },
     {
       "name": "Held Tray",
@@ -324,14 +539,14 @@
       "refersTo": "held-tray",
       "description": "Carbon band naming each held template inline, then a Next line.",
       "html": "<section class=\"ds-held\"><div><h2>Held · 2</h2><span><a href=\"#\">Pixelfed</a> deploy health 0%, 1 active</span><span><a href=\"#\">AzuraCast</a> deploy health 38%, 7 active</span></div><div class=\"ds-next\"><b>Next</b><a class=\"ds-act\" href=\"#\">80 templates behind on upgrades</a></div></section>",
-      "css": ".ds-held{font-family:'IBM Plex Sans Condensed',ui-sans-serif,system-ui,sans-serif;padding:14px 20px;background:var(--tray,#e8e1cf);color:var(--foreground,#1d2433);font-size:16px}.ds-held>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 24px}.ds-held h2{margin:0;font-size:14px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--destructive,#b23a2e)}.ds-held a{color:inherit;font-weight:600;text-decoration:underline;text-decoration-color:var(--destructive,#b23a2e);text-underline-offset:3px}.ds-held a:hover{text-decoration-thickness:2px}.ds-next{margin-top:8px;padding-top:8px;border-top:1px solid color-mix(in oklab,var(--foreground,#1d2433) 15%,transparent);font-size:14px}.ds-held .ds-act{color:var(--primary,#1f56a3);font-weight:400;text-decoration-color:currentColor}"
+      "css": ".ds-held{font-family:'IBM Plex Sans Condensed',ui-sans-serif,system-ui,sans-serif;padding:14px 20px;background:var(--tray,#e8e1cf);color:var(--foreground,#1d2433);font-size:16px}.ds-held>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 24px}.ds-held h2{margin:0;font-size:14px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--destructive,#b23a2e)}.ds-held a{color:inherit;font-weight:600;text-decoration:underline;text-decoration-color:var(--destructive,#b23a2e);text-underline-offset:3px}.ds-held a:hover{text-decoration-thickness:2px}.ds-next{margin-top:8px;padding-top:8px;border-top:1px solid color-mix(in oklab,var(--foreground,#1d2433) 15%,transparent);font-size:14px}.ds-held .ds-act{color:var(--primary,#1f56a3);font-weight:400;text-decoration-color:currentColor}.ds-held a:focus-visible{outline:2px solid var(--ring,#1f56a3);outline-offset:2px}"
     },
     {
       "name": "Consignment Row, Held Mark",
       "kind": "custom",
-      "description": "Table row with mono code and figures; :target row keeps a held rule.",
-      "html": "<table class=\"ds-table\"><thead><tr><th>Code</th><th>Template</th><th>Earned 30d</th><th>Health</th></tr></thead><tbody><tr><td class=\"ds-code\">chatwoot-3</td><td>Chatwoot</td><td class=\"ds-num\">$6.77</td><td class=\"ds-num\">88%</td></tr><tr class=\"ds-marked\"><td class=\"ds-code\">azuracast</td><td>AzuraCast</td><td class=\"ds-num\">$12.16</td><td class=\"ds-num ds-heldcell\">held · 38%</td></tr></tbody></table>",
-      "css": ".ds-table{font-family:'IBM Plex Sans Condensed',ui-sans-serif,system-ui,sans-serif;width:100%;border-collapse:collapse;font-size:14px;color:var(--foreground,#1d2433)}.ds-table th{padding:0 12px 8px 0;text-align:left;font-size:12px;font-weight:500;color:var(--muted-foreground,#4b5366);box-shadow:inset 0 -1px 0 var(--border,#cdc7b6)}.ds-table td{padding:8px 12px 8px 0;border-bottom:1px solid color-mix(in oklab,var(--border,#cdc7b6) 60%,transparent)}.ds-code{font-family:'IBM Plex Mono',ui-monospace,monospace;letter-spacing:-0.02em;font-size:12px;color:var(--muted-foreground,#4b5366)}.ds-num{font-family:'IBM Plex Mono',ui-monospace,monospace;letter-spacing:-0.02em;text-align:right}.ds-heldcell{font-weight:600;color:var(--destructive,#b23a2e)}.ds-marked>td{background:color-mix(in oklab,var(--destructive,#b23a2e) 9%,transparent);box-shadow:inset 0 1px 0 var(--destructive,#b23a2e),inset 0 -1px 0 var(--destructive,#b23a2e)}@media (prefers-reduced-motion:no-preference){.ds-marked>td{animation:ds-held-mark 900ms cubic-bezier(.16,1,.3,1)}}@keyframes ds-held-mark{from{background:color-mix(in oklab,var(--destructive,#b23a2e) 28%,transparent)}}"
+      "description": "A row reached through a Held link keeps its mark until another row is selected.",
+      "html": "<table class=\"ds-table\"><thead><tr><th>Code</th><th>Template</th><th>Earned 30d</th><th>Health</th></tr></thead><tbody><tr><td class=\"ds-code\">chatwoot-3</td><td>Chatwoot</td><td class=\"ds-num\">$6.77</td><td class=\"ds-num\">88%</td></tr><tr data-marked=\"\" tabindex=\"-1\"><td class=\"ds-code\">azuracast</td><td>AzuraCast</td><td class=\"ds-num\">$12.16</td><td class=\"ds-num ds-heldcell\">held · 38%</td></tr></tbody></table>",
+      "css": ".ds-table{font-family:'IBM Plex Sans Condensed',ui-sans-serif,system-ui,sans-serif;width:100%;border-collapse:collapse;font-size:14px;color:var(--foreground,#1d2433)}.ds-table th{padding:0 12px 8px 0;text-align:left;font-size:12px;font-weight:500;color:var(--muted-foreground,#4b5366);box-shadow:inset 0 -1px 0 var(--border,#cdc7b6)}.ds-table td{padding:8px 12px 8px 0;border-bottom:1px solid color-mix(in oklab,var(--border,#cdc7b6) 60%,transparent)}.ds-code{font-family:'IBM Plex Mono',ui-monospace,monospace;letter-spacing:-0.02em;font-size:12px;color:var(--muted-foreground,#4b5366)}.ds-num{font-family:'IBM Plex Mono',ui-monospace,monospace;letter-spacing:-0.02em;text-align:right}.ds-heldcell{font-weight:600;color:var(--destructive,#b23a2e)}.ds-table tr[data-marked]>td{background:color-mix(in oklab,var(--destructive,#b23a2e) 9%,transparent);box-shadow:inset 0 1px 0 var(--destructive,#b23a2e),inset 0 -1px 0 var(--destructive,#b23a2e)}@media (prefers-reduced-motion:no-preference){.ds-table tr[data-marked]>td{animation:ds-held-mark 900ms cubic-bezier(.16,1,.3,1)}}@keyframes ds-held-mark{from{background:color-mix(in oklab,var(--destructive,#b23a2e) 28%,transparent)}}"
     }
   ],
   "narrative": {
@@ -372,7 +587,9 @@
       "**Do** group things with hairline-boxed cells (1px gaps over the hairline color) or a carbon tray.",
       "**Do** keep held red for what needs a person now, and send chores to caution ochre.",
       "**Do** keep every corner square (0px).",
-      "**Do** give dialogs the top-sheet tone with a navy scrim at 40%."
+      "**Do** give dialogs the top-sheet tone with a navy scrim at 40%.",
+      "**Do** say \"Withdrawn\" for money taken out of Railway and \"balance\" for kickback still waiting there; \"paid\" is what a payer did.",
+      "**Do** follow a one-press move (shortlist, skip) with a status line and Undo, not a confirm dialog."
     ],
     "donts": [
       "**Don't** build KPI cards or put a chart in the hero. Headline numbers go in the ruled docket strip.",

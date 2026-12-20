@@ -1,4 +1,6 @@
-import { ChevronDown, LogOut, RefreshCw } from "lucide-react";
+import { Menu } from "@base-ui/react/menu";
+import { Check, ChevronDown, LogOut, RefreshCw } from "lucide-react";
+import { useSyncExternalStore } from "react";
 import { Link, NavLink, Outlet, type ShouldRevalidateFunctionArgs, useLocation, useRevalidator } from "react-router";
 import { AutoWithdraw } from "~/components/auto-withdraw-dialog";
 import { Wordmark } from "~/components/brand";
@@ -21,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
 import { api } from "~/lib/api";
+import { cn } from "~/lib/utils";
 import { useRefreshAnalytics } from "~/queries/analytics";
 import { getApiHealth, getMe, type User } from "~/queries/me";
 import type { Route } from "./+types/protected";
@@ -114,19 +117,81 @@ function RefreshButton() {
   );
 }
 
-const PAGES = [
+const MAIN_PAGES = [
   ["/", "Money"],
   ["/templates", "Templates"],
   ["/impact", "Deployments"],
-  ["/health", "Health"],
-  ["/upgrades", "Upgrades"],
-  ["/patterns", "Patterns"],
-  ["/candidates", "Candidates"],
-  ["/search", "Search"],
-  ["/race", "Race"],
-  ["/research", "Research"],
-  ["/automation", "Automation"],
 ] as const;
+
+const MONITOR = [
+  ["/health", "Health"],
+  ["/search", "Search"],
+] as const;
+
+const MORE_GROUPS = [
+  { title: "Maintenance", pages: [["/upgrades", "Upgrades"], ["/automation", "Automation"]] },
+  { title: "Analysis", pages: [["/patterns", "Patterns"], ["/candidates", "Candidates"], ["/research", "Research"], ["/race", "Race"]] },
+] as const;
+
+// Match Tailwind's sm breakpoint. Only mount links in one place so the
+// menu's arrow keys and typeahead never stop on a hidden destination.
+const phoneQuery = "(width < 40rem)";
+function subscribeToWidth(notify: () => void) {
+  const media = window.matchMedia(phoneQuery);
+  media.addEventListener("change", notify);
+  return () => media.removeEventListener("change", notify);
+}
+
+const navItem = "flex h-full items-center border-y-[3px] border-transparent font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:border-b-current aria-[current=page]:text-foreground";
+
+function PageNavigation({ search }: { search: string }) {
+  const { pathname } = useLocation();
+  const phone = useSyncExternalStore(subscribeToWidth, () => window.matchMedia(phoneQuery).matches, () => false);
+  const links = phone ? MAIN_PAGES : [...MAIN_PAGES, ...MONITOR];
+  const groups = phone ? [{ title: "Monitor", pages: MONITOR }, ...MORE_GROUPS] : MORE_GROUPS;
+  const here = groups.flatMap(group => [...group.pages]).find(([to]) => to === pathname);
+
+  return (
+    <nav
+      aria-label="Pages"
+      className="flex h-11 w-full items-center justify-between gap-2 text-sm whitespace-nowrap max-lg:order-last sm:justify-start sm:gap-6 lg:h-14 lg:w-auto lg:gap-4 xl:gap-6"
+    >
+      {links.map(([to, label]) => (
+        <NavLink key={to} to={{ pathname: to, search }} end className={navItem}>
+          {label}
+        </NavLink>
+      ))}
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          aria-label={here ? `More pages, current page: ${here[1]}` : "More pages"}
+          className={cn(navItem, "group cursor-pointer gap-1 aria-expanded:text-foreground", here && "border-b-current text-foreground")}
+        >
+          More
+          <ChevronDown aria-hidden className="size-4 group-aria-expanded:rotate-180" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-52">
+          {groups.map(({ title, pages }, index) => (
+            <DropdownMenuGroup key={title}>
+              {index > 0 && <DropdownMenuSeparator />}
+              <DropdownMenuLabel>{title}</DropdownMenuLabel>
+              {pages.map(([to, label]) => (
+                <Menu.LinkItem
+                  key={to}
+                  closeOnClick
+                  render={<NavLink to={{ pathname: to, search }} end />}
+                  className="flex min-h-8 items-center justify-between px-1.5 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=page]:font-semibold data-highlighted:bg-accent data-highlighted:text-accent-foreground pointer-coarse:min-h-11"
+                >
+                  {label}
+                  {here?.[0] === to && <Check aria-hidden className="size-4" />}
+                </Menu.LinkItem>
+              ))}
+            </DropdownMenuGroup>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </nav>
+  );
+}
 
 function Header({ user }: { user: User }) {
   const revalidator = useRevalidator();
@@ -143,7 +208,7 @@ function Header({ user }: { user: User }) {
   // an eighth of the screen on every scroll.
   return (
     <header className="bar relative z-20 lg:sticky lg:top-0">
-      <div className="shell flex flex-wrap items-center gap-x-4 sm:gap-x-10 xl:gap-x-8">
+      <div className="shell flex flex-wrap items-center gap-x-4 sm:gap-x-6 xl:gap-x-8">
         <Link
           to={{ pathname: "/", search: days ? `?days=${days}` : "" }}
           aria-label="Dispatcher, money"
@@ -151,21 +216,7 @@ function Header({ user }: { user: User }) {
         >
           <Wordmark compact />
         </Link>
-        <nav
-          aria-label="Pages"
-          className="flex h-14 min-w-0 gap-5 lg:flex-1 overflow-x-auto text-sm whitespace-nowrap max-lg:order-last max-lg:h-11 max-lg:w-full sm:gap-7 xl:gap-6"
-        >
-          {PAGES.map(([to, label]) => (
-            <NavLink
-              key={to}
-              to={{ pathname: to, search: days ? `?days=${days}` : "" }}
-              end
-              className="flex items-center border-y-[3px] border-transparent font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:border-b-current aria-[current=page]:text-foreground"
-            >
-              {label}
-            </NavLink>
-          ))}
-        </nav>
+        <PageNavigation search={days ? `?days=${days}` : ""} />
         <div className="ml-auto flex items-center sm:gap-2">
           <RefreshButton />
           <NotificationsDialog />

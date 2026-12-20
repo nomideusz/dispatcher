@@ -139,6 +139,17 @@ func TestImpactHistory(t *testing.T) {
 	if err != nil || len(missing.Templates) != 0 {
 		t.Fatalf("other template leaked into detail: %v", err)
 	}
+	// A four-hour pause inside a UTC day retains the counter delta.
+	if err := db.Where("sampled_at > ? AND sampled_at < ?", day(-20).Add(15*time.Hour), day(-20).Add(19*time.Hour)).Delete(&TemplateSnapshot{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	gapped, err := loadImpact(db, now, 14, "test", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before := gapped.Templates[0].Changes[1].Before; before == nil || !before.ShortGap || before.Projects != 14 {
+		t.Fatalf("short gap suppressed the baseline: %+v", before)
+	}
 	if err := db.Where("sampled_at >= ? AND sampled_at < ?", day(-3), day(-2)).Delete(&TemplateSnapshot{}).Error; err != nil {
 		t.Fatal(err)
 	}

@@ -17,6 +17,7 @@ type impactDay struct {
 	Deployments *int64   `json:"deployments"`
 	Health      *float64 `json:"health"`
 	Complete    bool     `json:"complete"`
+	ShortGap    bool     `json:"shortGap,omitempty"`
 	// The position range keeps ties honest on days without a recorded sort order.
 	Catalog *rankRange `json:"catalog"`
 	Popular *rankRange `json:"popular"`
@@ -27,6 +28,7 @@ type rankRange struct {
 	Last  int `json:"last"`
 }
 type impactTotals struct {
+	ShortGap    bool   `json:"shortGap,omitempty"`
 	Projects    int64  `json:"newProjects"`
 	Deployments *int64 `json:"deployments"`
 }
@@ -103,6 +105,7 @@ func impactSum(days []impactDay, start, n int) *impactTotals {
 			return nil
 		}
 		total.Projects += *day.Projects
+		total.ShortGap = total.ShortGap || day.ShortGap
 		if day.Deployments == nil {
 			total.Deployments = nil
 		} else if total.Deployments != nil {
@@ -231,18 +234,18 @@ func addExperimentRows(notes []ResearchNote, byCode map[string]*impactTemplate, 
 // Use one daily row per listing. Restrict detail reads by ID so the
 // listing keeps its history across changes to its public code.
 type impactReading struct {
-	TemplateID, Date, Name, Code         string
-	LastAt                               time.Time
-	Projects, Deployments                *int64
-	Health                               *float64
-	Covered, Renamed, Reworded, Reimaged bool
+	TemplateID, Date, Name, Code                   string
+	LastAt                                         time.Time
+	Projects, Deployments                          *int64
+	Health                                         *float64
+	Covered, ShortGap, Renamed, Reworded, Reimaged bool
 }
 
 const impactSQL = `
 WITH samples AS (
  SELECT template_id, name, code, sampled_at, template_health,
   strftime(timezone('UTC', sampled_at), '%Y-%m-%d') AS d,
-  sampled_at - lag(sampled_at) OVER w <= INTERVAL '150 minutes' AS connected,
+  lag(sampled_at) OVER w AS prior_at,
   projects - lag(projects) OVER w AS gain,
   total_deployments - lag(total_deployments) OVER w AS deploys,
   name <> lag(name) OVER w AS renamed,
@@ -257,7 +260,12 @@ WITH samples AS (
 )
 SELECT template_id,d AS date,last(name ORDER BY sampled_at) AS name,last(code ORDER BY sampled_at) AS code,
  max(sampled_at) AS last_at,last(template_health ORDER BY sampled_at) AS health,
- bool_and(coalesce(connected,false)) AS covered,
+ -- A short outage inside a day still has both counter readings in
+ -- that same bucket. A gap across midnight could move gains between days.
+ bool_and(coalesce(sampled_at - prior_at <= INTERVAL '150 minutes' OR
+   (sampled_at - prior_at <= INTERVAL '6 hours' AND
+    strftime(timezone('UTC',prior_at),'%Y-%m-%d')=d),false)) AS covered,
+ bool_or(sampled_at - prior_at > INTERVAL '150 minutes') AS short_gap,
  cast(sum(CASE WHEN gain IS NOT NULL THEN greatest(0,gain) END) AS BIGINT) AS projects,
  CASE WHEN count(deploys)=count(*) THEN cast(sum(greatest(0,deploys)) AS BIGINT) END AS deployments,
  bool_or(renamed) AS renamed,bool_or(reworded) AS reworded,bool_or(reimaged) AS reimaged
@@ -304,6 +312,7 @@ func loadImpact(db *gorm.DB, now time.Time, n int, code, query, on string) (*imp
 		d.Health = r.Health
 		if r.Covered {
 			d.Projects, d.Deployments = r.Projects, r.Deployments
+			d.ShortGap = r.ShortGap
 			d.Complete = i < len(dates)-1 && first.AddDate(0, 0, i+1).Sub(r.LastAt) <= 150*time.Minute
 		}
 		var fields []string

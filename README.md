@@ -142,8 +142,9 @@ dispatcherctl get 'analytics/impact?template=my-template&query=example&window=7'
 Add `on=YYYY-MM-DD` to a template request to compare any day in the last
 90 days, including a change in rank or health. Each comparison skips that
 day. It counts positive hourly changes in projects and deployments in two
-equal windows of 7 or 14 complete days. A gap over 150 minutes breaks
-coverage. Missing or unfinished windows return null. Overlap means another
+equal windows of 7 or 14 complete days. Gaps over 150 minutes break coverage unless both readings are within
+the same UTC day and at most six hours apart. Such windows use observed
+counter changes across the gap and carry a shortGap flag. Missing or unfinished windows return null. Overlap means another
 recorded change occurred on the same day or in either window.
 
 The watch evaluates new projects and deployments separately. It flags at

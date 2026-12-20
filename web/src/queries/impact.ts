@@ -8,11 +8,12 @@ export type ImpactDay = {
   deployments: number | null;
   health: number | null;
   complete: boolean;
+  shortGap?: boolean;
   catalog: Rank | null;
   popular: Rank | null;
   search: number | null;
 };
-type Period = Pick<ImpactDay, "newProjects" | "deployments">;
+type Period = Pick<ImpactDay, "newProjects" | "deployments" | "shortGap">;
 export type ImpactChange = {
   date: string;
   change: string;

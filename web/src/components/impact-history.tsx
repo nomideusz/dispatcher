@@ -125,6 +125,7 @@ export function ImpactHistory({ template, range, onCompare, pauseType, anchor }:
       <div className="flex flex-wrap items-baseline justify-between gap-2 border-t pt-2 text-sm">
         <p><span className="font-medium tabular-nums">{shortDate(current.date)}</span>
           {current.date === new Date().toISOString().slice(0, 10) ? " · Today so far" : !current.complete ? " · Incomplete project data" : ""}
+          {current.shortGap && " · Sampling gap"}
           {changes.filter(c => c.date === current.date).map(c => " · " + c.change).join("")}
         </p>
         <button className="min-h-7 text-primary underline underline-offset-3" onClick={() => onCompare(current.date)}>
@@ -136,7 +137,7 @@ export function ImpactHistory({ template, range, onCompare, pauseType, anchor }:
       <details className="mt-2 text-sm">
         <summary className="w-fit cursor-pointer py-1 text-primary">How to read these numbers</summary>
         <div className="max-w-prose space-y-2 py-2 text-muted-foreground">
-          <p>New projects count increases in Railway’s project total. Deployments include redeploys and usually update daily. Health shows the last score each day. A dash means no reading or no score.</p>
+          <p>New projects count increases in Railway’s project total. Deployments include redeploys and usually update daily. Health shows the last score each day. A dash means no reading or no score. For gaps of up to six hours within a day, totals use the counter change across the gap. Changes that reversed during the gap may be missed.</p>
           <p>Search shows this listing’s position for the selected keyword. “Out” means it was absent from the returned results.</p>
           <p>Catalog and Popular are estimated from daily marketplace counts. The line uses the best position in a tie. The full catalog sorts by recent projects. Only the first eight eligible listings appear on Popular. Higher project counts can improve rank, too.</p>
         </div>

@@ -187,7 +187,18 @@ func (t *impactTemplate) compare(n int) {
 
 // Explicit experiment tables give the notebook a way to date past edits
 // without guessing a deployment date from the note's creation timestamp.
-func addExperimentRows(notes []ResearchNote, byCode map[string]*impactTemplate, first, last string) {
+type experimentEdit struct {
+	Date   string `json:"date"`
+	Code   string `json:"code"`
+	Change string `json:"change"`
+	Query  string `json:"query"`
+	NoteID uint   `json:"noteId"`
+	Title  string `json:"title"`
+	Status string `json:"status"`
+}
+
+func experimentEdits(notes []ResearchNote) []experimentEdit {
+	var edits []experimentEdit
 	for _, note := range notes {
 		table := false
 		for _, line := range strings.Split(note.Body, "\n") {
@@ -210,23 +221,34 @@ func addExperimentRows(notes []ResearchNote, byCode map[string]*impactTemplate, 
 			if !table {
 				continue
 			}
-			t := byCode[cols[1]]
-			if _, err := time.Parse(time.DateOnly, cols[0]); err != nil || t == nil || cols[0] < first || cols[0] > last || cols[2] == "" {
+
+			if _, err := time.Parse(time.DateOnly, cols[0]); err != nil || cols[1] == "" || cols[2] == "" {
 				continue
 			}
-			// Enrich a matching observation instead of counting the edit twice.
-			change := impactChange{Date: cols[0], Change: cols[2], Query: cols[3], NoteID: note.ID}
-			matched := false
-			for i, c := range t.Changes {
-				if c.Date == change.Date && strings.EqualFold(c.Change, change.Change) && c.NoteID == 0 {
-					t.Changes[i] = change
-					matched = true
-					break
-				}
+			edits = append(edits, experimentEdit{cols[0], cols[1], cols[2], cols[3], note.ID, note.Title, note.Status})
+		}
+	}
+	return edits
+}
+
+func addExperimentRows(notes []ResearchNote, byCode map[string]*impactTemplate, first, last string) {
+	for _, edit := range experimentEdits(notes) {
+		t := byCode[edit.Code]
+		if t == nil || edit.Date < first || edit.Date > last {
+			continue
+		}
+		// Enrich a matching observation instead of counting the edit twice.
+		change := impactChange{Date: edit.Date, Change: edit.Change, Query: edit.Query, NoteID: edit.NoteID}
+		matched := false
+		for i, c := range t.Changes {
+			if c.Date == change.Date && strings.EqualFold(c.Change, change.Change) && c.NoteID == 0 {
+				t.Changes[i] = change
+				matched = true
+				break
 			}
-			if !matched {
-				t.Changes = append(t.Changes, change)
-			}
+		}
+		if !matched {
+			t.Changes = append(t.Changes, change)
 		}
 	}
 }
@@ -381,6 +403,21 @@ func loadImpact(db *gorm.DB, now time.Time, n int, code, query, on string) (*imp
 	return out, nil
 }
 
+// Compute position ranges before filtering by template or workspace.
+// Exclude the four built-ins from the eight Popular slots.
+const marketRanksSQL = `WITH market AS (
+ SELECT *,
+ CASE WHEN code NOT IN ('postgres','mysql','mongo','redis') THEN projects END AS eligible
+ FROM market_days WHERE day >= ? AND day < ?
+ ), ranked AS (
+ SELECT *,
+ rank() OVER (PARTITION BY day ORDER BY recent_projects DESC) AS c_first,
+ count(*) OVER (PARTITION BY day,recent_projects) AS c_size,
+ CASE WHEN eligible IS NOT NULL THEN rank() OVER (PARTITION BY day ORDER BY eligible DESC NULLS LAST) END AS p_first,
+ count(*) OVER (PARTITION BY day,eligible) AS p_size FROM market
+ )
+ SELECT *,c_first+c_size-1 AS c_last,p_first+p_size-1 AS p_last FROM ranked`
+
 // Railway /deploy has two different sorts. The full catalog uses recent
 // projects. The eight Popular slots use lifetime projects after excluding
 // four built-ins. Compute ranks over the entire day BEFORE selecting ours.
@@ -390,19 +427,8 @@ func (t *impactTemplate) positions(db *gorm.DB, dates map[string]int, first time
 		CFirst, CLast int
 		PFirst, PLast *int
 	}
-	if err := db.Raw(`WITH market AS (
- SELECT day,template_id,recent_projects,
- CASE WHEN code NOT IN ('postgres','mysql','mongo','redis') THEN projects END AS eligible
- FROM market_days WHERE day >= ?
- ), ranked AS (
- SELECT day,template_id,
- rank() OVER (PARTITION BY day ORDER BY recent_projects DESC) AS c_first,
- count(*) OVER (PARTITION BY day,recent_projects) AS c_size,
- CASE WHEN eligible IS NOT NULL THEN rank() OVER (PARTITION BY day ORDER BY eligible DESC NULLS LAST) END AS p_first,
- count(*) OVER (PARTITION BY day,eligible) AS p_size FROM market
- )
- SELECT day,c_first,c_first+c_size-1 AS c_last,p_first,p_first+p_size-1 AS p_last
- FROM ranked WHERE template_id=?`, first.Format(time.DateOnly), t.TemplateID).Scan(&ranks).Error; err != nil {
+	if err := db.Raw("SELECT day,c_first,c_last,p_first,p_last FROM ("+marketRanksSQL+") r WHERE template_id=?",
+		first.Format(time.DateOnly), "9999-12-31", t.TemplateID).Scan(&ranks).Error; err != nil {
 		return err
 	}
 	for _, r := range ranks {

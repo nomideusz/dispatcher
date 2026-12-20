@@ -385,3 +385,39 @@ func TestParseAutoRun(t *testing.T) {
 		t.Fatal("accepted an id without a job")
 	}
 }
+
+func TestParseCommandRaw(t *testing.T) {
+	cmd, err := parseCommand([]string{"raw", "snapshots", "--template", "dispatcher", "--since", "2026-09-01", "--limit", "50"}, &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "/api/raw/snapshots?limit=50&since=2026-09-01&template=dispatcher"; cmd.path != want || !cmd.requiresAuth {
+		t.Fatalf("cmd = %+v, want path %s", cmd, want)
+	}
+
+	cmd, err = parseCommand([]string{"raw", "payouts"}, &bytes.Buffer{})
+	if err != nil || cmd.path != "/api/raw/payouts" {
+		t.Fatalf("cmd = %+v, err = %v", cmd, err)
+	}
+
+	for _, args := range [][]string{
+		{"raw"},
+		{"raw", "credentials"},
+		{"raw", "payouts", "--template", "dispatcher"},
+	} {
+		if _, err := parseCommand(args, &bytes.Buffer{}); err == nil {
+			t.Errorf("parseCommand(%q) accepted invalid arguments", args)
+		}
+	}
+}
+func TestRawMarketplaceFilters(t *testing.T) {
+	c, err := parseCommand([]string{"raw", "--template", "a+b", "search", "--query", "A & B", "--offset", "10"}, &bytes.Buffer{})
+	if err != nil || c.method != "GET" || c.path != "/api/raw/search?offset=10&query=A+%26+B&template=a%2Bb" || !c.requiresAuth {
+		t.Fatalf("%+v %v", c, err)
+	}
+	for _, args := range [][]string{{"raw", "market", "--query", "x"}, {"raw", "snapshots", "--template", ""}, {"raw", "search", "--workspace", "w"}, {"raw", "search", "--days", "2", "--since", "2026-12-01"}} {
+		if _, err := parseCommand(args, &bytes.Buffer{}); err == nil {
+			t.Errorf("accepted %v", args)
+		}
+	}
+}

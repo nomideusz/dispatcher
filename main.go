@@ -30,6 +30,7 @@ func main() {
 	mux.HandleFunc("POST /api/auth/cli/exchange", handleCLIAuthExchange)
 	mux.Handle("GET /api/auth/me", auth(http.HandlerFunc(handleAuthMe)))
 	mux.HandleFunc("POST /api/auth/logout", handleAuthLogout)
+	mux.Handle("GET /api/raw/{dataset}", auth(handleRaw(db)))
 	mux.Handle("GET /api/analytics/payout", auth(handlePayoutSeries(db)))
 	mux.Handle("GET /api/analytics/summary", auth(handleAnalyticsSummary(db)))
 	mux.Handle("GET /api/analytics/templates", auth(handleTemplateAnalytics(db)))

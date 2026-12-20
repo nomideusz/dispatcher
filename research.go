@@ -58,16 +58,16 @@ type WatchedCreator struct {
 // market_templates, which holds only the last read, these rows stay, so a
 // creator's renames, removals and health can be followed over time.
 type MarketDay struct {
-	Day            string `gorm:"primaryKey"` // UTC, YYYY-MM-DD
-	TemplateID     string `gorm:"primaryKey"`
-	WorkspaceID    string
-	Name           string
-	Code           string
-	Category       string
-	ActiveProjects int64
-	RecentProjects int64
-	Projects       int64
-	Health         *float64
+	Day            string   `gorm:"primaryKey" json:"day"` // UTC, YYYY-MM-DD
+	TemplateID     string   `gorm:"primaryKey" json:"templateId"`
+	WorkspaceID    string   `json:"workspaceId"`
+	Name           string   `json:"name"`
+	Code           string   `json:"code"`
+	Category       string   `json:"category"`
+	ActiveProjects int64    `json:"activeProjects"`
+	RecentProjects int64    `json:"recentProjects"`
+	Projects       int64    `json:"projects"`
+	Health         *float64 `json:"health"`
 }
 
 // saveMarketDay keeps the day's copy of a market read, replacing an earlier

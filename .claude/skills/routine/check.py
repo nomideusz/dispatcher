@@ -10,7 +10,10 @@ import os
 import shutil
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from collections import defaultdict
+from datetime import date, datetime, timedelta, timezone
+from statistics import median
+from urllib.parse import urlencode
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAST = os.path.join(HERE, "last.json")
@@ -35,7 +38,7 @@ FEW_PROJECTS = 2  # new projects in the stretch at or under which a fall is the 
 SLEEP_WAKES = 3
 FIX_FIRST = 10  # earning templates under the floor with no working fix before publishing pauses
 PLUMBING = {"Storage", "Starters", "Queues"}  # databases, boilerplates and queues: not apps we build
-SECTIONS = ("health", "catalog", "upgrades", "search", "candidates", "verdict", "payouts")
+SECTIONS = ("signals", "health", "catalog", "upgrades", "search", "candidates", "verdict", "payouts")
 VOID = {"FAILED", "CANCELLED", "CANCELED", "REJECTED"}  # withdrawals where no money moved
 UPGRADE_EVERY = 7  # days between upgrade pushes before the section is due
 # Railway allows 3 first publishes per workspace per rolling 24 h (docs: templates/publish-and-share#publishing-limits).
@@ -84,6 +87,174 @@ def get(*args):
     if out.returncode != 0:
         sys.exit(f"dispatcherctl {' '.join(args)} failed: {out.stderr.strip()}")
     return json.loads(out.stdout)
+
+
+# Use complete UTC days. The scheduled report runs before the next search.
+# These are review thresholds, not a classification of abuse or failed deploys.
+SPIKE_MIN = 50
+SPIKE_FACTOR = 5
+DEPLOYS_PER_PROJECT = 10
+RANK_LOSS = 3
+SIGNAL_LIMIT = 6
+
+
+def daily_signals(series, day):
+    """Compare successive closes. A gap or a counter reset isn't a daily gain."""
+    index = {d: i for i, d in enumerate(series["days"])}
+    dates = [(day - timedelta(days=i)).isoformat() for i in range(16)]
+    if not all(d in index for d in dates[:2]):
+        raise ValueError("missing daily data for " + " or ".join(dates[:2]))
+    lost, spikes = {}, []
+    for row in series["templates"]:
+        tid = row["templateId"]
+
+        def value(field, i):
+            col = index.get(dates[i])
+            return row[field][col] if col is not None else None
+
+        def gain(field, i):
+            now, before = value(field, i), value(field, i + 1)
+            if now is not None and before is not None and now >= before:
+                return now - before
+
+        current = value("health", 0)
+        if value("health", 1) == 100 and current is not None and current < 100:
+            lost[tid] = current
+        deploys, projects = gain("deployments", 0), gain("projects", 0)
+        if deploys is None or deploys < SPIKE_MIN or projects is None:
+            continue
+        if deploys < DEPLOYS_PER_PROJECT * max(1, projects):
+            continue
+        baseline = [n for i in range(1, 15) if (n := gain("deployments", i)) is not None]
+        if len(baseline) < 7:
+            continue
+        typical = median(baseline)
+        if deploys >= SPIKE_FACTOR * max(1, typical):
+            spikes.append((deploys, projects, typical, tid))
+    return lost, sorted(spikes, reverse=True)
+
+
+def raw_window(dataset, start, end):
+    """One fixed, exclusive end for all pages, including ties at the page boundary."""
+    offset = 0
+    while True:
+        params = urlencode(dict(since=start.isoformat(), until=end.isoformat(), limit=10000, offset=offset))
+        page = get("get", f"/api/raw/{dataset}?{params}")
+        yield from page["rows"]
+        if not page["truncated"]:
+            break
+        if not page["rows"]:
+            raise ValueError(f"{dataset} page was empty and marked truncated")
+        offset += len(page["rows"])
+
+
+def search_day(day):
+    """Keep only the latest complete run of the day. Zero represents a sampled empty query."""
+    results = {}
+    stamp = None
+    for r in raw_window("search", day, day + timedelta(days=1)):
+        stamp = stamp or r["sampledAt"]
+        if r["sampledAt"] != stamp:
+            break
+        hits = results.setdefault(r["query"], {})
+        if r["position"]:
+            hits[r["templateId"]] = (r["position"], r["code"])
+    if not stamp:
+        raise ValueError(f"no search results collected on {day}")
+    # Only use a recent, published reading from before this search run.
+    at = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    health = {}
+    for r in raw_window("snapshots", at - timedelta(minutes=150), at):
+        if r["status"] == "PUBLISHED":
+            health.setdefault(r["templateId"], r["templateHealth"])
+    return results, health
+
+
+def rank_losses(ours, previous, current, detail=False):
+    """Compare each listing by ID, even when a sibling still leads the query."""
+    before, h0 = previous
+    after, h1 = current
+    losses = []
+    for query in before.keys() & after.keys():
+        old, new = before[query], after[query]
+        for tid in old.keys() & ours.keys():
+            prior = old[tid][0]
+            pos = new[tid][0] if tid in new else None
+            if pos is not None and pos <= prior:
+                continue
+            start, end = h0.get(tid), h1.get(tid)
+            crossed = (start is not None and end is not None
+                       and ((start == 100 and end < 100) or end < HEALTH_FLOOR <= start))
+            if not detail and pos is not None and pos - prior < RANK_LOSS and prior > 3 and not crossed:
+                continue
+            # A newly seen listing may have entered from outside the results.
+            # Only claim a pass if its position on both sides proves it.
+            passed, appeared = [], []
+            for other, (rank, code) in sorted(new.items(), key=lambda item: item[1]):
+                if other in ours or (pos is not None and rank >= pos):
+                    continue
+                if other not in old:
+                    appeared.append(code)
+                elif old[other][0] > prior:
+                    passed.append(code)
+            sibling = min((num for key, (num, _) in new.items() if key != tid and key in ours), default=None)
+            outcome = f"#{pos}" if pos is not None else "outside results"
+            text = f'{ours[tid]} on {query!r}: #{prior} → {outcome}'
+            if sibling and (pos is None or sibling < pos):
+                text += f" · another of ours #{sibling}"
+            if crossed:
+                text += f" · health at searches {start:g}% → {end:g}%"
+            for label, codes in (("passed by", passed), ("newly ahead", appeared)):
+                if codes:
+                    text += f" · {label} {', '.join(codes[:3])}"
+                    if len(codes) > 3:
+                        text += f" (+{len(codes) - 3})"
+            losses.append((not crossed, prior, -(pos or 21), text, tid))
+    # A single health change can affect dozens of queries. Keep the highest
+    # priority example per listing in the digest, and all queries in detail.
+    grouped = defaultdict(list)
+    for _, _, _, line, tid in sorted(losses):
+        grouped[tid].append(line)
+    return grouped
+
+
+def show_signals(timeline, series, day, detail=False):
+    ours = {t["templateId"]: t.get("code") or t["name"] for t in timeline["templates"]}
+    print(f"DAILY WATCH · {day} UTC vs {day - timedelta(days=1)}")
+    try:
+        lost, spikes = daily_signals(series, day)
+    except ValueError as exc:
+        print(f"  Health and deployment checks unavailable: {exc}")
+    else:
+        changes = sorted(f"{ours.get(t, t)} 100% → {h:g}%" for t, h in lost.items())
+        print("  Left 100% at the daily close: " + (", ".join(changes) or "none"))
+        for deploys, projects, typical, tid in spikes:
+            print(f"  Deployment spike: {ours.get(tid, tid)} +{deploys:,} deployments, "
+                  f"+{projects:,} net projects, prior daily median {typical:g}")
+        if not spikes:
+            print("  Deployment spikes: none")
+    try:
+        previous = search_day(day - timedelta(days=1))
+        current = search_day(day)
+        losses = rank_losses(ours, previous, current, detail)
+    except (SystemExit, subprocess.SubprocessError, OSError, ValueError, KeyError) as exc:
+        # Keep the regular health, earnings and search report if raw data is unavailable.
+        print(f"  Listing comparison unavailable: {exc}")
+        return
+    if not previous[1] or not current[1]:
+        print("  Health near a search was unavailable. Rank changes can still be compared.")
+    label = "Listings losing rank" if detail else "Listings with rank losses to review"
+    print(f"  {label}: {len(losses)}")
+    groups = list(losses.values())
+    for lines in groups if detail else groups[:SIGNAL_LIMIT]:
+        if detail:
+            for line in lines:
+                print("    " + line)
+        else:
+            more = f" · {len(lines)} queries affected" if len(lines) > 1 else ""
+            print("    " + lines[0] + more)
+    if not detail:
+        print(f"    All losses in --only signals --on {day}")
 
 
 def new_since_fix(health, template_id, fixed_on):
@@ -707,6 +878,19 @@ def main():
         section = sys.argv[at] if at < len(sys.argv) else ""
         if section not in SECTIONS:
             sys.exit(f"--only takes one of: {', '.join(SECTIONS)}")
+    today = datetime.now(timezone.utc).date()
+    day = today - timedelta(days=1)
+    if "--on" in sys.argv:
+        try:
+            day = date.fromisoformat(sys.argv[sys.argv.index("--on") + 1])
+        except (IndexError, ValueError):
+            sys.exit("--on requires a UTC date (YYYY-MM-DD)")
+        if section != "signals" or not today - timedelta(days=29) <= day < today:
+            sys.exit("--on requires --only signals and one of the last 29 complete UTC days")
+    if section == "signals":
+        show_signals(get("get", "/api/analytics/timeline"),
+                     get("get", "/api/analytics/template-health?days=45"), day, detail=True)
+        return
     last = None
     try:
         with open(LAST) as fh:
@@ -728,6 +912,8 @@ def main():
         only(section, f, last, data)
         return
     report(f, last)
+    print()
+    show_signals(data["timeline"], data["health"], day)
     if "--dry-run" not in sys.argv:
         with open(LAST, "w") as fh:
             json.dump(f, fh)

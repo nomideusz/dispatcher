@@ -170,6 +170,8 @@ func parseCommand(args []string, stderr io.Writer) (command, error) {
 	}
 
 	switch args[0] {
+	case "raw":
+		return parseRawCommand(args[1:], stderr)
 	case "payouts":
 		payoutFlags := flag.NewFlagSet("payouts", flag.ContinueOnError)
 		payoutFlags.SetOutput(stderr)
@@ -357,6 +359,20 @@ Query commands:
   creator WORKSPACE_ID     One creator's listings, months and changes
   correlations             Compute the Research page's correlation studies
   get PATH                 GET any authenticated API path
+
+Raw data (newest first):
+  raw snapshots            Hourly projects, deployments, earnings and health
+  raw payouts              Mirrored withdrawals and credit payouts
+  raw search               Search results and positions by keyword
+  raw market               Daily marketplace metrics and rank ranges
+  raw changes              Observed name, code, description and icon edits
+  raw experiments          Dated changes from Research experiment tables
+    --template ID|CODE     Filter all except payouts
+    --query KEYWORD        Exact keyword (search and experiments)
+    --workspace ID         Creator workspace (market)
+    --days N               Last N days (instead of --since)
+    --since T, --until T   Inclusive start and exclusive end (UTC date or RFC 3339)
+    --limit N, --offset N  Page size (default 1000, max 10000) and rows to skip
 
 Other commands:
   login                    Authenticate through Dispatcher and Railway OAuth

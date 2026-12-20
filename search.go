@@ -27,14 +27,14 @@ const marketKeywords = 150
 // daily run. A keyword with no results gets one row at Position 0 so it
 // still shows as searched.
 type SearchRank struct {
-	ID         uint `gorm:"primaryKey"`
-	SampledAt  time.Time
-	Query      string
-	Source     string // "manual" | "ours" | "market"
-	Position   int
-	TemplateID string
-	Code       string
-	Name       string
+	ID         uint      `gorm:"primaryKey" json:"id"`
+	SampledAt  time.Time `json:"sampledAt"`
+	Query      string    `json:"query"`
+	Source     string    `json:"source"` // "manual" | "ours" | "market"
+	Position   int       `json:"position"`
+	TemplateID string    `json:"templateId"`
+	Code       string    `json:"code"`
+	Name       string    `json:"name"`
 }
 
 // SearchKeyword is a keyword added by hand. Keywords from our templates and

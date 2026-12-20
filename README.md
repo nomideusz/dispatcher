@@ -278,6 +278,43 @@ Run `dispatcherctl help` for the full command list. A remote Dispatcher URL must
 use HTTPS for login; plain HTTP is accepted only for loopback development. Set
 `DISPATCHER_CONFIG` or pass `--config` to override the credentials-file path.
 
+#### Export history
+
+`dispatcherctl raw DATASET` reads the authenticated `GET /api/raw/{dataset}`
+endpoint. The response has `rows`, `count` and `truncated`. Rows are newest
+first. Page through a fixed window by advancing `--offset` by `count` while
+`truncated` is true. Use a fixed `--until` so new samples don't shift the
+next page. The default limit is 1,000 rows and the maximum is 10,000.
+Reduce `--limit` if a response exceeds the CLI's 16 MiB limit.
+
+```sh
+dispatcherctl raw snapshots --template brave-browser --days 14
+dispatcherctl raw changes --template brave-browser --since 2026-12-01
+dispatcherctl raw experiments --since 2026-12-01
+dispatcherctl raw search --query "brave" --days 30
+dispatcherctl raw market --template brave-browser --days 30
+dispatcherctl raw market --workspace "$WORKSPACE_ID" --since 2026-12-01 --until 2026-12-08 --offset 0
+dispatcherctl raw payouts --limit 50
+```
+
+Use a template ID or code for `--template` on any dataset except payouts.
+IDs follow renames. A code resolves to its latest match in the dataset.
+`--since` is inclusive and `--until` exclusive. Both accept YYYY-MM-DD or
+RFC 3339. `--days N` counts back from now in place of `--since`. For market
+and experiment rows, dates represent midnight UTC and the current day counts
+towards N. Use explicit dates to export a past week.
+
+| Dataset | Interpretation |
+| --- | --- |
+| `snapshots` | Hourly project and deployment counters, earnings and health. Filter to `PUBLISHED` when calculating gains. Imported rows may contain zeroes. A missing metric is null. |
+| `changes` | Previous and current name, code, description and icon whenever a published listing changed. The two sample times bound the edit. Unknown fields are null and removals are empty strings. |
+| `experiments` | Dated edits from the Research experiment tables, including the note ID, status and search term. The date comes from the table. Dropped experiments are included. Use `dispatcherctl research` for full notes, including experiments without dated rows. |
+| `search` | Recorded results for each query. Position 0 marks a search with no results. To check for a template outside the returned results, request the whole keyword with `--query` and compare the IDs. The keyword filter is case-insensitive and also works on experiments. |
+| `market` | Daily project counters, health, workspace and estimated catalog and Popular positions for our templates and competitors. First and last give the range for ties. Only eight Popular slots are visible. Built-ins excluded from Popular have null positions. Filtering by workspace keeps the global ranks. |
+| `payouts` | Mirrored cash and credit transactions in cents, without internal account IDs. |
+
+The snapshot and payout exports adapt [upstream #12](https://github.com/ThallesP/dispatcher/pull/12).
+
 To stamp a release version into the binary:
 
 ```sh

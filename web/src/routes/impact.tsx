@@ -101,7 +101,8 @@ function Comparisons({ entries, open }: { entries: Entry[]; open: (entry: Entry)
       <TableHead className="hidden pl-8 sm:table-cell">Evidence</TableHead>
     </TableRow></TableHeader>
     <TableBody>{entries.map(({ template, event }, index) => {
-      const flags = [!event.before && "Short baseline", !event.after && "Incomplete follow-up", event.overlap && "Other edits"].filter(Boolean);
+      const flags = [!event.before && "Short baseline", !event.after && "Incomplete follow-up", event.overlap && "Other edits",
+        (event.before?.shortGap || event.after?.shortGap) && "Sampling gap"].filter(Boolean);
       const note = event.noteId && <Link className={action} to={"/research?open=note:" + event.noteId}>Note <Fig>{event.noteId}</Fig></Link>;
       return <TableRow key={index}>
         <TableRowHead className="max-w-32 sm:max-w-72">

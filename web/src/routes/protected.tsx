@@ -117,6 +117,7 @@ function RefreshButton() {
 const PAGES = [
   ["/", "Money"],
   ["/templates", "Templates"],
+  ["/impact", "Deployments"],
   ["/health", "Health"],
   ["/upgrades", "Upgrades"],
   ["/patterns", "Patterns"],
@@ -152,7 +153,7 @@ function Header({ user }: { user: User }) {
         </Link>
         <nav
           aria-label="Pages"
-          className="flex h-14 gap-5 overflow-x-auto text-sm whitespace-nowrap max-lg:order-last max-lg:h-11 max-lg:w-full sm:gap-7 xl:gap-6"
+          className="flex h-14 min-w-0 gap-5 lg:flex-1 overflow-x-auto text-sm whitespace-nowrap max-lg:order-last max-lg:h-11 max-lg:w-full sm:gap-7 xl:gap-6"
         >
           {PAGES.map(([to, label]) => (
             <NavLink

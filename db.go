@@ -31,6 +31,9 @@ type TemplateSnapshot struct {
 	Name       string    `json:"name"`
 	Code       string    `json:"code"`
 	Status     string    `json:"status"`
+	// Nil before listing changes were collected. Empty strings are observed removals.
+	ListingDescription *string `json:"-"`
+	ListingImage       *string `json:"-"`
 	// PublishedAt is Railway's Template.createdAt (the API has no separate
 	// publishedAt). Nil on snapshots taken before the field was collected.
 	PublishedAt *time.Time `json:"publishedAt"`

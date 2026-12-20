@@ -128,6 +128,49 @@ dates, and a day-by-day activity list.
 
 Background collection, auto-withdraw, weekly summaries, and notification delivery assume the app runs as a single process. Running multiple replicas can duplicate cron work and notifications.
 
+## Deployment changes and quiet templates
+
+The authenticated impact endpoint reads the last 104 UTC days. With no
+template it returns the published catalog, with unexpected pauses first.
+With a template code it includes the daily observations. For example,
+
+```sh
+dispatcherctl get 'analytics/impact?window=14'
+dispatcherctl get 'analytics/impact?template=my-template&query=example&window=7'
+```
+
+Add `on=YYYY-MM-DD` to a template request to compare any day in the last
+90 days, including a change in rank or health. Each comparison skips that
+day. It counts positive hourly changes in projects and deployments in two
+equal windows of 7 or 14 complete days. A gap over 150 minutes breaks
+coverage. Missing or unfinished windows return null. Overlap means another
+recorded change occurred on the same day or in either window.
+
+The watch evaluates new projects and deployments separately. It flags at
+least two complete days with no increase in a counter if the
+previous 28 days had activity on five or more days and that pace would
+predict at least three during the pause. An increase today,
+a stale collector or an incomplete baseline suppresses the flag. The watch
+does not send notifications.
+
+The hourly collector detects changes to names, descriptions and icon URLs
+on first observation. The report also includes the last recorded fix and
+upgrade. To date an earlier edit, add a table to a Research experiment.
+Use the first four headings below. Extra columns are fine.
+
+| Changed (UTC) | Template code | Change | Search |
+| --- | --- | --- | --- |
+| 2026-12-01 | my-template | Description | example |
+
+For the chosen keyword, zero means absent from that day's returned results
+and null means no reading. Marketplace ranks are estimates from daily
+snapshots. The [full catalog](https://railway.com/deploy) sorts by recent
+projects. The Popular tab shows only the first eight by lifetime projects
+after excluding four built-ins. The API reports rank ranges across ties
+for both sorts, including positions below the eight visible slots.
+A rise in projects can itself improve rank. These comparisons cannot
+attribute any particular deployment to a search or listing edit.
+
 ## Copies
 
 The daily marketplace read at 06:20 UTC checks public listings outside our

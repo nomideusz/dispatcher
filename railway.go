@@ -256,10 +256,12 @@ func getWorkspaceID(ctx context.Context, accessToken string) (string, error) {
 }
 
 type workspaceTemplate struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Code   string `json:"code"`
-	Status string `json:"status"`
+	Description string `json:"description"`
+	Image       string `json:"image"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Code        string `json:"code"`
+	Status      string `json:"status"`
 	// CreatedAt is when Railway created the template. The public Template
 	// type has no publishedAt; for a PUBLISHED template this is the date
 	// we treat as its publishing.
@@ -304,6 +306,8 @@ const workspaceTemplatesQuery = `query ($workspaceId: String!) {
         id
         name
         code
+        description
+        image
         status
         createdAt
         totalPayout

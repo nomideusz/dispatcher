@@ -241,11 +241,13 @@ func collectTemplateSnapshots(db *gorm.DB) error {
 
 func templateSnapshotAt(sampledAt time.Time, template workspaceTemplate, metrics *templateMetrics) TemplateSnapshot {
 	snapshot := TemplateSnapshot{
-		SampledAt:  sampledAt,
-		TemplateID: template.ID,
-		Name:       template.Name,
-		Code:       template.Code,
-		Status:     template.Status,
+		SampledAt:          sampledAt,
+		TemplateID:         template.ID,
+		Name:               template.Name,
+		ListingDescription: &template.Description,
+		ListingImage:       &template.Image,
+		Code:               template.Code,
+		Status:             template.Status,
 		// From the template list, not templateMetrics: see workspaceTemplate.
 		TotalPayout:    template.TotalPayout,
 		Projects:       template.Projects,

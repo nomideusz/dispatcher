@@ -2,7 +2,9 @@ package main
 
 import (
 	"net/http"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -32,11 +34,24 @@ type impactTotals struct {
 	Projects    int64  `json:"newProjects"`
 	Deployments *int64 `json:"deployments"`
 }
+type impactText struct {
+	Before string `json:"before"`
+	After  string `json:"after"`
+}
+
+// Keep every observed transition, including edits reversed later that day.
+type impactEdit struct {
+	Time        string      `json:"time,omitempty"` // UTC observation time
+	Name        *impactText `json:"name,omitempty"`
+	Description *impactText `json:"description,omitempty"`
+	NoteID      uint        `json:"noteId,omitempty"`
+}
 type impactChange struct {
 	Date    string        `json:"date"`
 	Change  string        `json:"change"`
 	Query   string        `json:"query,omitempty"`
 	NoteID  uint          `json:"noteId,omitempty"`
+	Edits   []impactEdit  `json:"edits,omitempty"`
 	Before  *impactTotals `json:"before"`
 	After   *impactTotals `json:"after"`
 	Overlap bool          `json:"overlap"`
@@ -231,7 +246,62 @@ func experimentEdits(notes []ResearchNote) []experimentEdit {
 	return edits
 }
 
+var listingLink = regexp.MustCompile(`\[([^\]]+)\]\(https://railway\.com/deploy/([\w-]+)\)`)
+
+// Early description experiments predate snapshot tracking. The dated summary
+// links to the original notes, which pair Before with Kept or Live under
+// listing headings. Only accept an explicit code link and one unambiguous pair.
+func descriptionPairs(note ResearchNote) map[string][]impactEdit {
+	if !strings.Contains(note.Body, "- Before — ") {
+		return nil
+	}
+	links := map[string]string{}
+	for _, match := range listingLink.FindAllStringSubmatch(note.Body, -1) {
+		if code, exists := links[match[1]]; exists && code != match[2] {
+			links[match[1]] = "" // ambiguous heading
+		} else {
+			links[match[1]] = match[2]
+		}
+	}
+	pairs := map[string][]impactEdit{}
+	var code, before string
+	for _, line := range strings.Split(note.Body, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "#") {
+			code, before = "", ""
+			if heading, ok := strings.CutPrefix(line, "### "); ok {
+				code = links[heading]
+				if match := listingLink.FindStringSubmatch(heading); match != nil {
+					code = match[2]
+				}
+			}
+			continue
+		}
+		label, value, ok := strings.Cut(line, " — ")
+		if code == "" || !ok || value == "" {
+			continue
+		}
+		switch label {
+		case "- Before":
+			before = value
+		case "- Kept", "- Live":
+			if before != "" {
+				pairs[code] = append(pairs[code], impactEdit{Description: &impactText{before, value}, NoteID: note.ID})
+			}
+		}
+	}
+	return pairs
+}
+
 func addExperimentRows(notes []ResearchNote, byCode map[string]*impactTemplate, first, last string) {
+	bodies := make(map[uint]string, len(notes))
+	pairs := map[uint]map[string][]impactEdit{}
+	for _, note := range notes {
+		bodies[note.ID] = note.Body
+		if descriptions := descriptionPairs(note); len(descriptions) > 0 {
+			pairs[note.ID] = descriptions
+		}
+	}
 	for _, edit := range experimentEdits(notes) {
 		t := byCode[edit.Code]
 		if t == nil || edit.Date < first || edit.Date > last {
@@ -242,12 +312,27 @@ func addExperimentRows(notes []ResearchNote, byCode map[string]*impactTemplate, 
 		matched := false
 		for i, c := range t.Changes {
 			if c.Date == change.Date && strings.EqualFold(c.Change, change.Change) && c.NoteID == 0 {
-				t.Changes[i] = change
+				t.Changes[i].NoteID, t.Changes[i].Query = edit.NoteID, edit.Query
 				matched = true
 				break
 			}
 		}
 		if !matched {
+			if strings.EqualFold(edit.Change, "Description") {
+				var matches []impactEdit
+				day, _ := time.Parse(time.DateOnly, edit.Date)
+				for id, descriptions := range pairs {
+					// The summary may also link to experiments from earlier days.
+					link := "(/research?open=note:" + strconv.FormatUint(uint64(id), 10) + ")"
+					if id == edit.NoteID || (strings.Contains(bodies[edit.NoteID], link) &&
+						strings.HasPrefix(bodies[id], day.Format("2 January 2006")+",")) {
+						matches = append(matches, descriptions[edit.Code]...)
+					}
+				}
+				if len(matches) == 1 {
+					change.Edits = matches
+				}
+			}
 			t.Changes = append(t.Changes, change)
 		}
 	}
@@ -256,22 +341,23 @@ func addExperimentRows(notes []ResearchNote, byCode map[string]*impactTemplate, 
 // Use one daily row per listing. Restrict detail reads by ID so the
 // listing keeps its history across changes to its public code.
 type impactReading struct {
-	TemplateID, Date, Name, Code                   string
-	LastAt                                         time.Time
-	Projects, Deployments                          *int64
-	Health                                         *float64
-	Covered, ShortGap, Renamed, Reworded, Reimaged bool
+	TemplateID, Date, Name, Code string
+	LastAt                       time.Time
+	Projects, Deployments        *int64
+	Health                       *float64
+	Covered, ShortGap, Reimaged  bool
+	Edits                        []impactEdit `gorm:"serializer:json"`
 }
 
 const impactSQL = `
 WITH samples AS (
- SELECT template_id, name, code, sampled_at, template_health,
+ SELECT id, template_id, name, code, sampled_at, template_health, listing_description,
   strftime(timezone('UTC', sampled_at), '%Y-%m-%d') AS d,
   lag(sampled_at) OVER w AS prior_at,
   projects - lag(projects) OVER w AS gain,
   total_deployments - lag(total_deployments) OVER w AS deploys,
-  name <> lag(name) OVER w AS renamed,
-  listing_description <> lag(listing_description) OVER w AS reworded,
+  lag(name) OVER w AS old_name,
+  lag(listing_description) OVER w AS old_description,
   listing_image <> lag(listing_image) OVER w AS reimaged
  FROM template_snapshots
  WHERE status='PUBLISHED' AND sampled_at >= ?
@@ -280,8 +366,8 @@ WITH samples AS (
    ))
  WINDOW w AS (PARTITION BY template_id ORDER BY sampled_at, id)
 )
-SELECT template_id,d AS date,last(name ORDER BY sampled_at) AS name,last(code ORDER BY sampled_at) AS code,
- max(sampled_at) AS last_at,last(template_health ORDER BY sampled_at) AS health,
+SELECT template_id,d AS date,last(name ORDER BY sampled_at,id) AS name,last(code ORDER BY sampled_at,id) AS code,
+ max(sampled_at) AS last_at,last(template_health ORDER BY sampled_at,id) AS health,
  -- A short outage inside a day still has both counter readings in
  -- that same bucket. A gap across midnight could move gains between days.
  bool_and(coalesce(sampled_at - prior_at <= INTERVAL '150 minutes' OR
@@ -290,7 +376,13 @@ SELECT template_id,d AS date,last(name ORDER BY sampled_at) AS name,last(code OR
  bool_or(sampled_at - prior_at > INTERVAL '150 minutes') AS short_gap,
  cast(sum(CASE WHEN gain IS NOT NULL THEN greatest(0,gain) END) AS BIGINT) AS projects,
  CASE WHEN count(deploys)=count(*) THEN cast(sum(greatest(0,deploys)) AS BIGINT) END AS deployments,
- bool_or(renamed) AS renamed,bool_or(reworded) AS reworded,bool_or(reimaged) AS reimaged
+ bool_or(reimaged) AS reimaged,
+ CAST(to_json(list(struct_pack(
+   "time" := strftime(timezone('UTC', sampled_at), '%H:%M'),
+   name := CASE WHEN name <> old_name THEN struct_pack("before" := old_name, "after" := name) END,
+   description := CASE WHEN listing_description <> old_description
+     THEN struct_pack("before" := old_description, "after" := listing_description) END
+ ) ORDER BY sampled_at,id) FILTER (WHERE name <> old_name OR listing_description <> old_description)) AS VARCHAR) AS edits
 FROM samples GROUP BY template_id,d ORDER BY d,template_id`
 
 func loadImpact(db *gorm.DB, now time.Time, n int, code, query, on string) (*impactResponse, error) {
@@ -338,17 +430,22 @@ func loadImpact(db *gorm.DB, now time.Time, n int, code, query, on string) (*imp
 			d.Complete = i < len(dates)-1 && first.AddDate(0, 0, i+1).Sub(r.LastAt) <= 150*time.Minute
 		}
 		var fields []string
-		if r.Renamed {
+		var renamed, reworded bool
+		for _, e := range r.Edits {
+			renamed = renamed || e.Name != nil
+			reworded = reworded || e.Description != nil
+		}
+		if renamed {
 			fields = append(fields, "Name")
 		}
-		if r.Reworded {
+		if reworded {
 			fields = append(fields, "Description")
 		}
 		if r.Reimaged {
 			fields = append(fields, "Icon")
 		}
 		if len(fields) > 0 {
-			t.Changes = append(t.Changes, impactChange{Date: r.Date, Change: strings.Join(fields, ", ")})
+			t.Changes = append(t.Changes, impactChange{Date: r.Date, Change: strings.Join(fields, ", "), Edits: r.Edits})
 		}
 	}
 	var records []struct{ TemplateID, Date, Label string }

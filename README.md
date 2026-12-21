@@ -128,7 +128,7 @@ dates, and a day-by-day activity list.
 
 Background collection, auto-withdraw, weekly summaries, and notification delivery assume the app runs as a single process. Running multiple replicas can duplicate cron work and notifications.
 
-## Deployment changes and quiet templates
+## Impact and quiet templates
 
 The authenticated impact endpoint reads the last 104 UTC days. With no
 template it returns the published catalog, with unexpected pauses first.
@@ -155,13 +155,25 @@ a stale collector or an incomplete baseline suppresses the flag. The watch
 does not send notifications.
 
 The hourly collector detects changes to names, descriptions and icon URLs
-on first observation. The report also includes the last recorded fix and
-upgrade. To date an earlier edit, add a table to a Research experiment.
+on first observation. Each daily change can include an `edits` list in
+observation order. Each item gives the UTC sample time and the exact
+`before` and `after` text for the changed `name` or `description`. An empty
+string means the field was blank. Missing readings do not count as edits.
+The report also includes the last recorded fix and upgrade. To date an earlier
+edit, add a table to a Research experiment.
 Use the first four headings below. Extra columns are fine.
 
 | Changed (UTC) | Template code | Change | Search |
 | --- | --- | --- | --- |
 | 2026-12-01 | my-template | Description | example |
+
+For description experiments before snapshot tracking, Impact also reads
+a unique pair of `- Before — …` and `- Kept — …` or `- Live — …` lines
+under a level-three listing heading in the experiment or a linked experiment
+note that starts with the edit date (for example, `20 December 2026,`).
+Identify the listing with a Railway deploy link in the heading or
+a matching link label in the same note. These entries cite the source
+`noteId` in place of a sample time. Snapshot readings take precedence.
 
 For the chosen keyword, zero means absent from that day's returned results
 and null means no reading. Marketplace ranks are estimates from daily

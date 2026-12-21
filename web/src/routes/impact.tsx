@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Link } from "react-router";
 import { ImpactHistory, shortDate } from "~/components/impact-history";
 import { Fig, PageHeader, Section, useUrlState } from "~/components/page";
@@ -7,10 +7,10 @@ import { Skeleton } from "~/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableRowHead } from "~/components/ui/table";
 import { fmtAgo } from "~/lib/format";
 import { cn } from "~/lib/utils";
-import { impactQuery, type ImpactChange, type ImpactTemplate } from "~/queries/impact";
+import { impactQuery, type ImpactChange, type ImpactEdit, type ImpactTemplate } from "~/queries/impact";
 
 export function meta() {
-  return [{ title: "Deployments · Dispatcher" }];
+  return [{ title: "Impact · Dispatcher" }];
 }
 
 const action = "min-h-7 text-left font-medium text-primary underline-offset-3 hover:underline focus-visible:outline-2 focus-visible:outline-ring";
@@ -40,7 +40,7 @@ function Watch({ templates, selected, choose, stale, filter, setFilter, activeMe
     ...(t.quietDeployments && filter !== "projects" ? [{ t, pause: t.quietDeployments, metric: "Deployments", key: "deploys" }] : []),
   ]).sort((a, b) => a.key === b.key ? b.pause.expected - a.pause.expected : a.key === "projects" ? -1 : 1);
   return (
-    <section aria-labelledby="watch-title" className="space-y-3">
+    <section id="watch" tabIndex={-1} aria-labelledby="watch-title" className="scroll-mt-20 space-y-3 outline-none">
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-foreground pb-2">
         <div>
           <h2 id="watch-title" className="text-xl font-semibold">Unusually quiet</h2>
@@ -92,41 +92,86 @@ function Watch({ templates, selected, choose, stale, filter, setFilter, activeMe
 }
 
 type Entry = { template: ImpactTemplate; event: ImpactChange };
-function Comparisons({ entries, open }: { entries: Entry[]; open: (entry: Entry) => void }) {
-  if (!entries.length) return <p className="text-sm">No changes recorded. Pick a day on the chart to compare the weeks around it.</p>;
-  return <Table rows={entries.length} limit={50} aria-label="Changes and outcomes">
-    <TableHeader><TableRow>
-      <TableHead>Template and edit</TableHead><TableHead numeric>Before</TableHead>
-      <TableHead numeric>After</TableHead><TableHead numeric>Difference</TableHead>
-      <TableHead className="hidden pl-8 sm:table-cell">Evidence</TableHead>
-    </TableRow></TableHeader>
-    <TableBody>{entries.map(({ template, event }, index) => {
-      const flags = [!event.before && "Short baseline", !event.after && "Incomplete follow-up", event.overlap && "Other edits",
-        (event.before?.shortGap || event.after?.shortGap) && "Sampling gap"].filter(Boolean);
-      const note = event.noteId && <Link className={action} to={"/research?open=note:" + event.noteId}>Note <Fig>{event.noteId}</Fig></Link>;
-      return <TableRow key={index}>
-        <TableRowHead className="max-w-32 sm:max-w-72">
-          <button className={cn(action, "w-full wrap-anywhere")} title={template.name} onClick={() => open({ template, event })}>
-            {template.name}
-          </button>
-          <div className="text-xs text-muted-foreground"><Fig>{shortDate(event.date)}</Fig> · {event.change}
-            {event.query && " · “" + event.query + "”"}</div>
-          <div className="text-xs sm:hidden">{flags.join(" · ")} {note}</div>
-        </TableRowHead>
-        {(["before", "after", "delta"] as const).map(col => <TableCell key={col} numeric>
-          {(["newProjects", "deployments"] as const).map(key => {
-            const a = event.before?.[key], b = event.after?.[key];
-            const value = col === "before" ? a : col === "after" ? b : a != null && b != null ? b - a : null;
-            return <div key={key} className={key === "deployments" ? "text-xs text-muted-foreground" : "font-medium"}>
-              <span className="sr-only">{key === "deployments" ? "Deployments " : "New projects "}</span>
-              {value == null ? "—" : col === "delta" && value > 0 ? "+" + value : value}
+
+function Wording({ edits }: { edits: ImpactEdit[] }) {
+  return (
+    <TableRow data-panel className="bg-muted/40">
+      <TableCell colSpan={6} className="px-3 first:pl-3">
+        {edits.map((edit, i) => <div key={i} className="space-y-2 py-1">
+          {(["name", "description"] as const).map(field => {
+            const pair = edit[field];
+            if (!pair) return null;
+            return <div key={field} className="grid gap-1 md:grid-cols-[1fr_3fr_3fr] md:gap-4">
+              <div className="flex flex-wrap items-baseline gap-x-2 font-medium">
+                {field === "name" ? "Name" : "Description"}
+                {edit.time && <span className="text-xs text-muted-foreground">Seen <Fig>{edit.time}</Fig> UTC</span>}
+                {edit.noteId && <Link className={action} to={"/research?open=note:" + edit.noteId}>Note <Fig>{edit.noteId}</Fig></Link>}
+              </div>
+              {(["before", "after"] as const).map(side =>
+                <div key={side} className="grid grid-cols-[3rem_1fr] items-baseline gap-1 wrap-anywhere">
+                  <span className="text-xs font-medium text-muted-foreground">{side === "before" ? "Before" : "After"}</span>
+                  <span className="whitespace-pre-wrap">{pair[side] || <em>Empty</em>}</span>
+                </div>)}
             </div>;
           })}
-        </TableCell>)}
-        <TableCell className="hidden pl-8 sm:table-cell">{flags.join(" · ") || "Complete"} {note}</TableCell>
-      </TableRow>;
-    })}</TableBody>
-  </Table>;
+        </div>)}
+      </TableCell>
+    </TableRow>
+  );
+}
+
+function Comparisons({ entries, open }: { entries: Entry[]; open: (entry: Entry) => void }) {
+  const [expanded, expand] = useState(false);
+  const limit = 8;
+  if (!entries.length) return <p className="text-sm">No matching edits. Change the filters or pick a day on the chart.</p>;
+  return <>
+    <Table aria-label="Changes and outcomes">
+      <TableHeader><TableRow>
+        <TableHead>Template and edit</TableHead>
+        <TableHead className="hidden sm:table-cell">Measure</TableHead>
+        <TableHead numeric>Before</TableHead>
+        <TableHead numeric>After</TableHead><TableHead numeric>Difference</TableHead>
+        <TableHead className="hidden pl-8 md:table-cell">Evidence</TableHead>
+      </TableRow></TableHeader>
+      <TableBody>{(expanded ? entries : entries.slice(0, limit)).map(({ template, event }, index) => {
+        const flags = [!event.before && "Short baseline", !event.after && "Incomplete follow-up", event.overlap && "Other edits",
+          (event.before?.shortGap || event.after?.shortGap) && "Sampling gap"].filter(Boolean);
+        const note = event.noteId && <Link className={action} to={"/research?open=note:" + event.noteId}>Note <Fig>{event.noteId}</Fig></Link>;
+        const evidence = <>{flags.join(" · ") || "Complete"} {note}</>;
+        return <Fragment key={index}>
+          <TableRow rule={event.edits?.length ? "none" : "bottom"}>
+            <TableRowHead className="max-w-32 wrap-anywhere sm:max-w-72">
+              <button className={cn(action, "w-full")} title={"View charts for " + template.name} aria-label={template.name + " · " + event.change + " · " + shortDate(event.date) + " · View charts"} onClick={() => open({ template, event })}>
+                {template.name}
+              </button>
+              <div className="text-xs text-muted-foreground"><Fig>{shortDate(event.date)}</Fig> · {event.change}
+                {event.query && " · “" + event.query + "”"}</div>
+              <div className="text-xs md:hidden">{evidence}</div>
+            </TableRowHead>
+            <TableCell className="hidden sm:table-cell">
+              <div>New projects</div>
+              <div className="text-xs text-muted-foreground">Deployments</div>
+            </TableCell>
+            {(["before", "after", "delta"] as const).map(col => <TableCell key={col} numeric>
+              {(["newProjects", "deployments"] as const).map(key => {
+                const a = event.before?.[key], b = event.after?.[key];
+                const value = col === "before" ? a : col === "after" ? b : a != null && b != null ? b - a : null;
+                return <div key={key} className={key === "deployments" ? "text-xs text-muted-foreground" : "font-medium"}>
+                  <span className="sr-only">{key === "deployments" ? "Deployments " : "New projects "}</span>
+                  {value == null ? "—" : col === "delta" && value > 0 ? "+" + value : value}
+                </div>;
+              })}
+            </TableCell>)}
+            <TableCell className="hidden max-w-64 pl-8 md:table-cell">{evidence}</TableCell>
+          </TableRow>
+          {!!event.edits?.length && <Wording edits={event.edits} />}
+        </Fragment>;
+      })}</TableBody>
+    </Table>
+    {entries.length > limit && <button className={cn(action, "text-sm")} aria-expanded={expanded} onClick={() => expand(!expanded)}>
+      {expanded ? "Show fewer changes" : <>Show all <Fig>{entries.length}</Fig> changes</>}
+    </button>}
+  </>;
 }
 
 export default function Impact() {
@@ -147,11 +192,14 @@ export default function Impact() {
   const t = detail.data?.templates[0];
   const keywords = [...new Set([t?.searchQuery, ...(t?.keywords ?? []), ...(selected?.changes.map(c => c.query) ?? [])].filter((q): q is string => !!q))];
   const [scope, setScope] = useState("all");
+  const [field, setField] = useState("all");
   const anchor = params.get("date") || on;
   const changes = all.flatMap(template => template.changes.map(event => ({ template, event })))
     .sort((a,b) => b.event.date.localeCompare(a.event.date));
-  const active = t?.changes.find(c => c.change === "Selected date");
-  const entries = scope === "all" ? changes : changes.filter(e => e.template.code === selected?.code);
+  const active = on && t?.changes.find(c => c.change === "Selected date");
+  const entries = changes.filter(({ template, event }) =>
+    (scope === "all" || template.code === selected?.code) &&
+    (field === "all" || event.change.split(", ").some(label => label.toLowerCase() === field.toLowerCase())));
   const sorted = [...all].sort((a, b) => a.name.localeCompare(b.name));
   const jump = (id: string) => requestAnimationFrame(() => {
     const el = document.getElementById(id);
@@ -164,12 +212,46 @@ export default function Impact() {
     jump("template-detail");
   };
   return <main className="viz shell space-y-6 py-6">
-    <PageHeader title="Deployments" sub="Spot unusual pauses and compare new projects with changes in search, marketplace rank and health.">
+    <PageHeader title="Impact" sub="Compare activity around edits and investigate unusual pauses.">
       {report.data && <span className="text-sm text-muted-foreground">Sampled {fmtAgo(report.data.sampledAt, new Date().toISOString())} ago · UTC</span>}
+      {selected && <div className="flex items-center gap-4 text-sm">
+        <button className={action} onClick={() => jump("watch")}>Unusually quiet</button>
+        <button className={action} onClick={() => jump("template-detail")}>View charts</button>
+      </div>}
     </PageHeader>
     {report.isPending ? <Skeleton className="h-52" /> : report.isError ?
-      <p role="alert">Couldn’t load deployments. <button className={action} onClick={() => report.refetch()}>Retry</button></p>
+      <p role="alert">Couldn’t load impact data. <button className={action} onClick={() => report.refetch()}>Retry</button></p>
       : !selected ? <p>Waiting for the first published template sample.</p> : <>
+        <div tabIndex={-1} id="comparisons" className="scroll-mt-16 outline-none [&>section]:pt-0">
+          <Section id="changes" title="Before and after" text="New projects appear above deployments. Compare full UTC days on either side of the edit. The edit day is excluded. Other edits may affect the result.">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+              <select aria-label="Filter changes by template" className={cn(select, "w-60 max-sm:w-full")}
+                value={scope === "all" ? "" : selected.code}
+                onChange={e => {
+                  const code = e.target.value;
+                  setScope(code ? "selected" : "all");
+                  if (code) set({template: code, metric: null, query: null, on: null, date: null});
+                  else if (on) set({on:null});
+                }}>
+                <option value="">All templates</option>
+                {sorted.map(row => <option value={row.code} key={row.code}>{row.name}</option>)}
+              </select>
+              <Choices label="Changes to show" options={[["all","All edits"],["Name","Names"],["Description","Descriptions"]]}
+                value={field} change={value => { setField(value); if (on && value !== "all") set({on:null}); }} />
+              <div className="sm:ml-auto">
+                <Choices label="Days on each side" options={[["7","7 days"],["14","14 days"]]}
+                  value={String(windowSize)} change={key => set({window:key})} />
+              </div>
+            </div>
+            {on && <div className="flex flex-wrap items-center justify-between bg-muted px-3 py-1 text-sm">
+              <span>Comparing {selected.name} around <Fig>{on}</Fig></span>
+              <button className={action} onClick={() => set({on:null})}>Clear date</button>
+            </div>}
+            <Comparisons key={field + "/" + (scope === "all" ? "" : selected.code)}
+              entries={active && t ? [{ template:t, event:active }, ...entries] : entries}
+              open={({template,event}) => choose(template,event)} />
+          </Section>
+        </div>
         <Watch templates={all} selected={selected.code} choose={(t, key) => choose(t, undefined, key)} filter={filter} activeMetric={metric}
           setFilter={key => set({watch:key, metric:null, template:null, query:null, on:null, date:null})} stale={!!report.data?.stale} />
         <section id="template-detail" aria-labelledby="template-heading" tabIndex={-1} className="scroll-mt-20 space-y-3 outline-none">
@@ -199,24 +281,9 @@ export default function Impact() {
           {detail.isPending ? <Skeleton className="h-96" /> : detail.isError ?
             <p role="alert">Couldn’t load the daily readings. <button className={action} onClick={() => on ? set({on:null}) : detail.refetch()}>Retry</button></p>
             : t ? <ImpactHistory key={t.templateId + span + anchor} template={t} pauseType={metric} anchor={anchor} range={span} onCompare={date => {
-                set({on: date, date: null, template: selected.code}); setScope("selected"); jump("comparisons");
+                set({on: date, date: null, template: selected.code}); setScope("selected"); setField("all"); jump("comparisons");
               }} /> : <p>No readings for this template.</p>}
         </section>
-        <div tabIndex={-1} id="comparisons" className="scroll-mt-16 outline-none">
-          <Section id="changes" title="Before and after" text="New projects appear above deployments. Both periods use complete UTC days and skip the change date. Other edits can affect the result.">
-            <div className="flex flex-wrap justify-between gap-2">
-              <Choices label="Changes to show" options={[["all","All templates"],["selected","Selected template"]]}
-                value={scope} change={setScope} />
-              <Choices label="Days on each side" options={[["7","7 days each"],["14","14 days each"]]}
-                value={String(windowSize)} change={key => set({window:key})} />
-            </div>
-            {on && <div className="flex flex-wrap items-center justify-between bg-muted px-3 py-1 text-sm">
-              <span>Comparing {selected.name} around {on}</span>
-              <button className={action} onClick={() => set({on:null})}>Clear date</button>
-            </div>}
-            <Comparisons entries={active && t ? [{ template:t, event:active }, ...entries] : entries} open={({template,event}) => choose(template,event)} />
-          </Section>
-        </div>
       </>}
   </main>;
 }

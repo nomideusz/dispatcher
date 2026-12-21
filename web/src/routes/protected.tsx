@@ -120,7 +120,7 @@ function RefreshButton() {
 const MAIN_PAGES = [
   ["/", "Money"],
   ["/templates", "Templates"],
-  ["/impact", "Deployments"],
+  ["/impact", "Impact"],
 ] as const;
 
 const MONITOR = [
@@ -128,8 +128,12 @@ const MONITOR = [
   ["/search", "Search"],
 ] as const;
 
+const MAINTENANCE = [
+  ["/upgrades", "Upgrades"],
+  ["/automation", "Automation"],
+] as const;
+
 const MORE_GROUPS = [
-  { title: "Maintenance", pages: [["/upgrades", "Upgrades"], ["/automation", "Automation"]] },
   { title: "Analysis", pages: [["/patterns", "Patterns"], ["/candidates", "Candidates"], ["/research", "Research"], ["/race", "Race"]] },
 ] as const;
 
@@ -142,19 +146,21 @@ function subscribeToWidth(notify: () => void) {
   return () => media.removeEventListener("change", notify);
 }
 
-const navItem = "flex h-full items-center border-y-[3px] border-transparent font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:border-b-current aria-[current=page]:text-foreground";
+const navItem = "flex h-11 items-center lg:h-14 border-y-[3px] border-transparent font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:border-b-current aria-[current=page]:text-foreground";
 
 function PageNavigation({ search }: { search: string }) {
   const { pathname } = useLocation();
   const phone = useSyncExternalStore(subscribeToWidth, () => window.matchMedia(phoneQuery).matches, () => false);
-  const links = phone ? MAIN_PAGES : [...MAIN_PAGES, ...MONITOR];
+  const links = [...MAIN_PAGES, ...(phone ? [] : MONITOR), ...MAINTENANCE];
   const groups = phone ? [{ title: "Monitor", pages: MONITOR }, ...MORE_GROUPS] : MORE_GROUPS;
   const here = groups.flatMap(group => [...group.pages]).find(([to]) => to === pathname);
 
   return (
     <nav
       aria-label="Pages"
-      className="flex h-11 w-full items-center justify-between gap-2 text-sm whitespace-nowrap max-lg:order-last sm:justify-start sm:gap-6 lg:h-14 lg:w-auto lg:gap-4 xl:gap-6"
+      className="flex w-full flex-wrap items-center justify-between gap-x-1 text-sm whitespace-nowrap max-lg:order-last
+        max-[23rem]:grid max-[23rem]:grid-cols-3 max-[23rem]:justify-items-center
+        sm:justify-start sm:gap-x-5 lg:w-auto lg:gap-x-2 xl:gap-x-4 2xl:gap-x-6"
     >
       {links.map(([to, label]) => (
         <NavLink key={to} to={{ pathname: to, search }} end className={navItem}>
@@ -208,7 +214,7 @@ function Header({ user }: { user: User }) {
   // an eighth of the screen on every scroll.
   return (
     <header className="bar relative z-20 lg:sticky lg:top-0">
-      <div className="shell flex flex-wrap items-center gap-x-4 sm:gap-x-6 xl:gap-x-8">
+      <div className="shell flex flex-wrap items-center gap-x-4 xl:gap-x-6 2xl:gap-x-8">
         <Link
           to={{ pathname: "/", search: days ? `?days=${days}` : "" }}
           aria-label="Dispatcher, money"
@@ -217,7 +223,7 @@ function Header({ user }: { user: User }) {
           <Wordmark compact />
         </Link>
         <PageNavigation search={days ? `?days=${days}` : ""} />
-        <div className="ml-auto flex items-center sm:gap-2">
+        <div className="ml-auto flex items-center sm:max-lg:gap-2 xl:gap-2">
           <RefreshButton />
           <NotificationsDialog />
           <AutoWithdraw />
@@ -228,7 +234,7 @@ function Header({ user }: { user: User }) {
               {user.avatar && (
                 <img src={user.avatar} alt="" className="size-5 rounded-full" />
               )}
-              <span className="hidden max-w-32 truncate xl:inline">{user.name}</span>
+              <span className="hidden max-w-20 truncate xl:inline min-[86rem]:max-w-32">{user.name}</span>
               <ChevronDown className="text-muted-foreground max-sm:hidden" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">

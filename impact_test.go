@@ -113,6 +113,9 @@ func TestImpactHistory(t *testing.T) {
 		t.Fatalf("changes: %+v", a.Changes)
 	}
 	c := a.Changes[1]
+	if len(c.Edits) != 1 || c.Edits[0].Name != nil || *c.Edits[0].Description != (impactText{"old", "new"}) {
+		t.Fatalf("note replaced observed text: %+v", c.Edits)
+	}
 	if c.NoteID != note.ID || c.Change != "Description" || !c.Overlap || c.Before == nil || c.After == nil || c.Before.Projects != 14 || c.After.Projects != 28 || *c.After.Deployments != 84 {
 		t.Fatalf("window: %+v", c)
 	}
@@ -171,5 +174,62 @@ func TestImpactHistory(t *testing.T) {
 	handleImpact(db)(rec, httptest.NewRequest("GET", "/api/analytics/impact?window=6", nil))
 	if rec.Code != 400 || !json.Valid(rec.Body.Bytes()) {
 		t.Fatal(rec.Body.String())
+	}
+}
+
+func TestImpactListingEdits(t *testing.T) {
+	db := openDB(filepath.Join(t.TempDir(), "edits.duckdb"))
+	conn, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	snapshot := func(offset int, name string, desc *string) TemplateSnapshot {
+		return TemplateSnapshot{SampledAt: now.Add(time.Duration(offset) * time.Hour), TemplateID: "a", Code: "app", Name: name, ListingDescription: desc, Status: "PUBLISHED"}
+	}
+	rows := []TemplateSnapshot{
+		snapshot(-25, "Original", nil),
+		snapshot(-24, "Original", pointerTo("First")),
+		snapshot(-2, "Draft", pointerTo("")),
+		snapshot(-1, "Original", pointerTo("Final")),
+		snapshot(0, "Original", pointerTo("Final")),
+	}
+	if err := db.Create(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range []string{"", "app"} {
+		data, err := loadImpact(db, now, 7, code, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := data.Templates[0].Changes
+		if len(c) != 1 || c[0].Change != "Name, Description" || len(c[0].Edits) != 2 {
+			t.Fatalf("expected one comparison with both edits and no change for initial tracking: %+v", c)
+		}
+		first, last := c[0].Edits[0], c[0].Edits[1]
+		if first.Time != "10:00" || *first.Name != (impactText{"Original", "Draft"}) || *first.Description != (impactText{"First", ""}) ||
+			last.Time != "11:00" || *last.Name != (impactText{"Draft", "Original"}) || *last.Description != (impactText{"", "Final"}) {
+			t.Fatalf("wrong transitions: %+v", c[0].Edits)
+		}
+	}
+}
+
+func TestImpactDescriptionEvidence(t *testing.T) {
+	summary := ResearchNote{ID: 8, Body: "[Prior edits](/research?open=note:5) and [First edits](/research?open=note:6) and [more](/research?open=note:7)\n" +
+		"| Changed (UTC) | Template code | Change | Search |\n" +
+		"| 2026-12-20 | a | Description | one |\n| 2026-12-20 | b | Description | two |\n| 2026-12-20 | c | Description | three |"}
+	notes := []ResearchNote{
+		{ID: 5, Body: "19 December 2026, 12:00 UTC.\n### [C](https://railway.com/deploy/c)\n- Before — unrelated\n- Live — other"},
+		{ID: 6, Body: "20 December 2026, 12:00 UTC.\n### [A](https://railway.com/deploy/a)\r\n- Before — first\r\n- Draft — skip\r\n- Live — second"},
+		{ID: 7, Body: "20 December 2026, 13:00 UTC.\n| [B](https://railway.com/deploy/b) |\n### B\n- Before — old\n- Kept — final\n### C\n- Before — incomplete"},
+		summary,
+	}
+	byCode := map[string]*impactTemplate{"a": {}, "b": {}, "c": {}}
+	addExperimentRows(notes, byCode, "2026-12-19", "2026-12-21")
+	a, b, c := byCode["a"].Changes[0], byCode["b"].Changes[0], byCode["c"].Changes[0]
+	if a.NoteID != 8 || len(a.Edits) != 1 || a.Edits[0].NoteID != 6 || *a.Edits[0].Description != (impactText{"first", "second"}) ||
+		len(b.Edits) != 1 || b.Edits[0].NoteID != 7 || *b.Edits[0].Description != (impactText{"old", "final"}) || len(c.Edits) > 0 {
+		t.Fatalf("incorrect source notes: %+v %+v %+v", a, b, c)
 	}
 }

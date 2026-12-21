@@ -14,7 +14,15 @@ export type ImpactDay = {
   search: number | null;
 };
 type Period = Pick<ImpactDay, "newProjects" | "deployments" | "shortGap">;
+type Wording = { before: string; after: string };
+export type ImpactEdit = {
+  time?: string;
+  name?: Wording;
+  description?: Wording;
+  noteId?: number;
+};
 export type ImpactChange = {
+  edits?: ImpactEdit[];
   date: string;
   change: string;
   noteId?: number;

@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { Disclosure } from "~/components/page";
 import { fmtDay, fmtUsd } from "~/lib/format";
 import type { PredictorResult, TemplateVerdict, VerdictState, VerdictsResponse } from "~/queries/analytics";
 
@@ -54,18 +54,12 @@ export function verdictNote(v: TemplateVerdict, all: Verdicts) {
     : text;
 }
 
-/** The Verdict column explained, folded away: it matters once, then it is
- * noise on a page read daily. */
+/** The Verdict column explained, folded away. */
 export function VerdictGuide({ verdicts, label = "What Verdict means" }: { verdicts: Verdicts; label?: string }) {
   const c = verdicts?.checkpoint;
   return (
-    <details className="group text-xs text-muted-foreground">
-      <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-sm font-medium text-foreground outline-none select-none hover:underline focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-        <ChevronRight className="size-3.5 text-muted-foreground transition-transform group-open:rotate-90" />
-        {label}
-      </summary>
-      <div className="mt-2 max-w-3xl space-y-2">
-        <p>
+    <Disclosure label={label}>
+      <p>
           An early read on a new template: three weeks in, does it already show whether it will earn? Each template is read
           once, at {READ_DAY} days old, and the reading is frozen. A rule shows its state only after it is tested on older
           templates: it passes when at least half of the ones it flagged went on to earn, at twice the rate of the rest.
@@ -84,7 +78,6 @@ export function VerdictGuide({ verdicts, label = "What Verdict means" }: { verdi
             </div>
           ))}
         </dl>
-      </div>
-    </details>
+    </Disclosure>
   );
 }

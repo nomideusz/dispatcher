@@ -22,7 +22,7 @@ type AutoRun struct {
 	// Status: running, ok, failed, timeout, limit (stopped by the Claude usage
 	// limit, resumes at RetryAt), deferred (put off until RetryAt without
 	// starting), skipped (could not start: a login or the lock) or idle
-	// (checked and found nothing to do; only the latest per job is kept).
+	// (checked and found nothing to do; publish keeps only its latest).
 	Status    string     `json:"status"`
 	ExitCode  *int       `json:"exitCode"`
 	StartedAt time.Time  `json:"startedAt"`
@@ -32,6 +32,23 @@ type AutoRun struct {
 	Report    string     `json:"report,omitempty"`
 	Log       string     `json:"log,omitempty"`
 	UpdatedAt time.Time  `json:"updatedAt"`
+	// Codex: Codex finished the run after Claude met its usage limit. Read
+	// from the line run.sh ends such a report with, never stored.
+	Codex bool `gorm:"->;-:migration" json:"codex,omitempty"`
+}
+
+// autoRunCodex is that line, as run.sh writes it.
+const autoRunCodex = "_Codex completed this run"
+
+// AutoNeed is what one run asks of the owner: the "Needs you" section its
+// brief has it write.
+type AutoNeed struct {
+	ID        string    `json:"id"`
+	Job       string    `json:"job"`
+	StartedAt time.Time `json:"startedAt"`
+	// Title is what the heading adds after "Needs you:", if anything.
+	Title string `json:"title,omitempty"`
+	Text  string `json:"text"`
 }
 
 var autoRunStatuses = map[string]bool{
@@ -49,6 +66,7 @@ const autoRunTextCap = 256 << 10
 
 // run.sh's own banners above Claude's report, which the status already says.
 var autoRunBanner = regexp.MustCompile(`^\*\*(Stopped|The run ended)\b`)
+var listNumber = regexp.MustCompile(`^\d+\.\s+`)
 var markdownMarks = strings.NewReplacer("**", "", "__", "", "`", "")
 
 // autoRunBody is the report proper. run.sh heads the file with "# job stamp";
@@ -80,7 +98,7 @@ func autoRunSummary(report string) string {
 		if line == "" || autoRunBanner.MatchString(line) || strings.HasPrefix(line, "---") || strings.HasPrefix(line, "|") {
 			continue
 		}
-		line = strings.TrimSpace(markdownMarks.Replace(strings.TrimLeft(line, "-*> ")))
+		line = strings.TrimSpace(markdownMarks.Replace(listNumber.ReplaceAllString(strings.TrimLeft(line, "-*> "), "")))
 		if heading != "" && len([]rune(line)) < 40 {
 			line = heading + ": " + line
 		}
@@ -92,6 +110,60 @@ func autoRunSummary(report string) string {
 	return ""
 }
 
+var autoRunNeedsHeading = regexp.MustCompile(`(?mi)^(#{1,3}) +needs (?:you|your decision|the owner)\b[ \t]*:?[ \t]*(.*)$`)
+
+// autoRunNeeds is the report's "Needs you" section: what the heading adds,
+// and the text up to the next heading of its level or above.
+func autoRunNeeds(report string) (title, text string) {
+	m := autoRunNeedsHeading.FindStringSubmatchIndex(report)
+	if m == nil {
+		return "", ""
+	}
+	level := m[3] - m[2]
+	title = strings.TrimSpace(report[m[4]:m[5]])
+	if r := []rune(title); len(r) > 0 {
+		title = strings.ToUpper(string(r[:1])) + string(r[1:])
+	}
+	var lines []string
+	fenced := false
+	for _, line := range strings.Split(report[m[1]:], "\n") {
+		if strings.HasPrefix(line, "```") {
+			fenced = !fenced
+		}
+		marks := len(line) - len(strings.TrimLeft(line, "#"))
+		if !fenced && marks > 0 && marks <= level && strings.HasPrefix(line[marks:], " ") {
+			break
+		}
+		lines = append(lines, line)
+	}
+	return title, strings.TrimSpace(strings.Join(lines, "\n"))
+}
+
+// openAutoNeeds is what the jobs ask for now, newest first. The monitor goes
+// over everything each morning and repeats what is still open, so its latest
+// list replaces every one before it; only later runs add to it.
+func openAutoNeeds(db *gorm.DB) ([]AutoNeed, error) {
+	needs := []AutoNeed{}
+	var runs []AutoRun
+	err := db.Select("id", "job", "started_at", "report").
+		Where("report <> '' AND started_at >= ?", time.Now().UTC().AddDate(0, 0, -7)).
+		Order("started_at DESC").Find(&runs).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, run := range runs {
+		title, text := autoRunNeeds(run.Report)
+		if text == "" {
+			continue
+		}
+		needs = append(needs, AutoNeed{ID: run.ID, Job: run.Job, StartedAt: run.StartedAt, Title: title, Text: text})
+		if run.Job == "monitor" {
+			break
+		}
+	}
+	return needs, nil
+}
+
 func capText(s string) string {
 	if len(s) <= autoRunTextCap {
 		return s
@@ -100,7 +172,8 @@ func capText(s string) string {
 }
 
 // handleAutoRuns lists the runs of the last `days` (default 14, at most 90),
-// newest first, without their report and log bodies.
+// newest first, without their report and log bodies, and what they need from
+// the owner.
 func handleAutoRuns(db *gorm.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		days, _ := strconv.Atoi(r.URL.Query().Get("days"))
@@ -109,14 +182,19 @@ func handleAutoRuns(db *gorm.DB) http.HandlerFunc {
 		}
 		var runs []AutoRun
 		err := db.WithContext(r.Context()).
-			Select("id", "job", "status", "exit_code", "started_at", "ended_at", "retry_at", "summary", "updated_at").
+			Select("id, job, status, exit_code, started_at, ended_at, retry_at, summary, updated_at, coalesce(contains(report, ?), false) AS codex", autoRunCodex).
 			Where("started_at >= ?", time.Now().UTC().AddDate(0, 0, -days)).
 			Order("started_at DESC").Find(&runs).Error
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"runs": runs})
+		needs, err := openAutoNeeds(db.WithContext(r.Context()))
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"runs": runs, "needs": needs})
 	}
 }
 
@@ -132,6 +210,7 @@ func handleAutoRun(db *gorm.DB) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		run.Codex = strings.Contains(run.Report, autoRunCodex)
 		writeJSON(w, http.StatusOK, run)
 	}
 }
@@ -173,10 +252,13 @@ func handleRecordAutoRun(db *gorm.DB) http.HandlerFunc {
 				run.Summary, run.Report, run.Log, run.UpdatedAt).Error; err != nil {
 				return err
 			}
-			// A check that found nothing to do says the job is alive; the
-			// last one per job is all that's worth keeping.
-			if run.Status == "idle" {
-				if err := tx.Where("job = ? AND status = 'idle' AND id <> ?", run.Job, run.ID).Delete(&AutoRun{}).Error; err != nil {
+			// Publishing is checked every few hours, and a check that found
+			// nothing to do only says the job is alive: the last is all that's
+			// worth keeping. A check posted late drops older ones, never newer.
+			// The other jobs have a time to run, and a day without a run reads
+			// as missing, so their idle runs stay.
+			if run.Status == "idle" && run.Job == "publish" {
+				if err := tx.Where("job = ? AND status = 'idle' AND id < ?", run.Job, run.ID).Delete(&AutoRun{}).Error; err != nil {
 					return err
 				}
 			}

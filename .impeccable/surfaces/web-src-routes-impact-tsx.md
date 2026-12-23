@@ -11,14 +11,14 @@ Operate. Catalog maintainers check a desktop in daylight and glance at a phone a
 
 ## Direction contract
 
-THESIS: Lead with the effect of template edits on new projects and deployments.
+THESIS: Show what followed our changes in search, new projects, deployments and health, and say when nothing did.
 
-OWN-WORLD: Restrained paper and carbon, navy navigation, ink rules, mono counts, action blue on controls.
+OWN-WORLD: Restrained paper and carbon, navy navigation, ink rules, mono counts, action blue on controls. An arrow is the only mark for a move, and it means bigger than ordinary swings everywhere on the page.
 
-STORY: Compare the weeks around a change, inspect the old and new wording, then investigate pauses and daily readings.
+STORY: Read what each kind of change did, find the changes that moved something, open one for its wording, keywords and days.
 
-FIRST VIEWPORT: Before and after opens with template, edit and period filters. Wording appears side by side on desktop and stacks on phones. Direct jumps reach Unusually quiet and the selected template’s charts.
+FIRST VIEWPORT: Two or three plain sentences over a table by kind of change, with the pace of unchanged templates as the yardstick. The list of changes starts below it, on what moved, newest first.
 
-FORM: The comparisons and watch both link to the charts. Selecting a day on the chart or slider reads every series together without animated axes.
+FORM: One ledger row per template and day, before → after in every column. A row opens in place. The daily charts share one slider, and a day on the catalog chart filters the ledger.
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance

@@ -140,12 +140,37 @@ dispatcherctl get 'analytics/impact?template=my-template&query=example&window=7'
 ```
 
 Add `on=YYYY-MM-DD` to a template request to compare any day in the last
-90 days, including a change in rank or health. Each comparison skips that
-day. It counts positive hourly changes in projects and deployments in two
-equal windows of 7 or 14 complete days. Gaps over 150 minutes break coverage unless both readings are within
-the same UTC day and at most six hours apart. Such windows use observed
-counter changes across the gap and carry a shortGap flag. Missing or unfinished windows return null. Overlap means another
-recorded change occurred on the same day or in either window.
+90 days. A template's changes on one day share an entry, and that day is
+left out. `before` and `after` count positive hourly changes in projects
+and deployments over `days` full days on each side, up to the window of 7
+or 14. When `days` is shorter than the window, `short` says why: the days
+after are still `running`, the `baseline` is too young, or a `gap` cuts
+it. With no full day the totals are null. Gaps over 150 minutes break a
+day unless both readings fall within it. Then the total uses the counter
+change across the gap and carries a `shortGap` flag. `overlap` means
+another change falls inside the window, listed in `nearby`.
+
+`search` compares every keyword the template ranked for, using the median
+of up to three daily readings within five days on each side. Position 0 is
+outside the 20 returned results. A keyword moved when all readings after
+lie on one side of all readings before, and the median differs by two
+places or touches the top three. `health` is the last score on each side.
+
+`moved` is 1, -1 or 0 for search, new projects, deployments and health.
+Its limits come from this catalog's own quiet days in November and December
+2026, where about one comparison in 20 passes them. A textbook test marked
+a third of the busier templates on such days, because activity comes in bursts.
+
+The catalog request adds two summaries:
+
+- `kinds` totals each kind of change. Projects and deployments leave out
+  changes with another one nearby, and `expected` is the pace of templates
+  with no change over the same days. Search leaves out changes with another
+  listing edit within five days.
+- `days` holds the whole catalog per day: new projects, deployments, the
+  changes made, templates scoring 75 or more (`green` of `scored`) and
+  keywords with one of ours in the first three (`top` of `searched`). `top`
+  is null on days when the search run stopped early.
 
 The watch evaluates new projects and deployments separately. It flags at
 least two complete days with no increase in a counter if the
@@ -159,8 +184,8 @@ on first observation. Each daily change can include an `edits` list in
 observation order. Each item gives the UTC sample time and the exact
 `before` and `after` text for the changed `name` or `description`. An empty
 string means the field was blank. Missing readings do not count as edits.
-The report also includes the last recorded fix and upgrade. To date an earlier
-edit, add a table to a Research experiment.
+The report also includes the last recorded fix and upgrade of each template.
+Earlier ones are not kept. To date an earlier edit, add a table to a Research experiment.
 Use the first four headings below. Extra columns are fine.
 
 | Changed (UTC) | Template code | Change | Search |

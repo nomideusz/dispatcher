@@ -12,7 +12,9 @@ concurrency: dispatcher-release
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    # Not latest: a binary built on a newer glibc than Yoga's Debian 13 image
+    # has (2.41) can't start there. 24.04 has 2.39.
+    runs-on: ubuntu-24.04
     if: github.ref == 'refs/heads/main'
     timeout-minutes: 30
     steps:

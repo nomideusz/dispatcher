@@ -1,0 +1,61 @@
+name: Deploy to Yoga
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: dispatcher-release
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.11
+
+      # The binary embeds the page, so the page comes first.
+      - name: Build the page
+        working-directory: web
+        run: |
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun run build
+      - name: Test
+        run: go vet ./... && go test ./...
+      # No commit stamp: a push that changes nothing in the app then builds the
+      # same binary, and Yoga leaves the running one alone.
+      - name: Build the binary
+        run: CGO_ENABLED=1 go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/dispatcher" .
+
+      # The key only runs Yoga's own release script: it backs up, swaps the
+      # binary, checks the site and puts the old one back if that fails.
+      - name: Release on Yoga
+        env:
+          HOST: ${{ secrets.YOGA_HOST }}
+          HOST_KEY: ${{ secrets.YOGA_HOST_KEY }}
+          SSH_KEY: ${{ secrets.YOGA_SSH_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$SSH_KEY" > "$RUNNER_TEMP/key"
+          printf '%s\n' "$HOST_KEY" > "$RUNNER_TEMP/hosts"
+          gzip -c "$RUNNER_TEMP/dispatcher" | ssh -F /dev/null -T -i "$RUNNER_TEMP/key" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$RUNNER_TEMP/hosts" -o ConnectTimeout=15 -o ServerAliveInterval=15 \
+            "root@$HOST" "$GITHUB_SHA"
+          rm -f "$RUNNER_TEMP/key"

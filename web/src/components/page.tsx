@@ -1,3 +1,4 @@
+import { ChevronRight } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { Skeleton } from "~/components/ui/skeleton";
@@ -89,6 +90,20 @@ export function DocketCell({
 /** An inline figure inside sans prose, set in mono like every figure. */
 export function Fig({ children }: { children: ReactNode }) {
   return <span className="tabular-nums">{children}</span>;
+}
+
+/** An explanation folded away: it matters once, then it is noise on a page
+ * read daily. */
+export function Disclosure({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <details className="group text-xs text-muted-foreground">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-sm font-medium text-foreground outline-none select-none hover:underline focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-3.5 text-muted-foreground transition-transform group-open:rotate-90" />
+        {label}
+      </summary>
+      <div className="mt-2 max-w-[80ch] space-y-2">{children}</div>
+    </details>
+  );
 }
 
 /** The #target useHashFollow last brought into view. A jump is made once:

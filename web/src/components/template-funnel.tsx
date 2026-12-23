@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { Disclosure } from "~/components/page";
 import { inUse } from "~/lib/catalog";
 import { fmtNum, fmtUsd, shortName } from "~/lib/format";
 import type { TimelineTemplate } from "~/queries/analytics";
@@ -97,13 +97,8 @@ export function TemplateFunnel({
         the best read of live use: they agree with the invoices far better than active projects.
       </p>
 
-      {/* The definitions matter once, then they are noise on a page read daily. */}
-      <details className="group text-xs text-muted-foreground">
-        <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-sm font-medium text-foreground outline-none select-none hover:underline focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-          <ChevronRight className="size-3.5 text-muted-foreground transition-transform group-open:rotate-90" />
-          What each count means
-        </summary>
-        <dl className="mt-2 space-y-2">
+      <Disclosure label="What each count means">
+        <dl className="space-y-2">
           {stages.map((s) => (
             <div key={s.label}>
               <dt className="font-medium text-foreground">{s.label}</dt>
@@ -133,7 +128,7 @@ export function TemplateFunnel({
             </dd>
           </div>
         </dl>
-      </details>
+      </Disclosure>
     </div>
   );
 }

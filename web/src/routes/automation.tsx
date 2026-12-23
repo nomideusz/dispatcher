@@ -1,26 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
 import Markdown, { type Components } from "react-markdown";
+import { Link } from "react-router";
 import remarkGfm from "remark-gfm";
-import { DOCKET, PageHeader, Section, useUrlState } from "~/components/page";
+import { DOCKET, Fig, PageHeader, Section, useHashFollow, useUrlState } from "~/components/page";
 import { Skeleton } from "~/components/ui/skeleton";
-import { fmtAgo } from "~/lib/format";
+import { diedSilently, type Gap, isOneOff, isProblem, JOBS, jobLabel, missingRuns, nextRun, schedule } from "~/lib/auto-jobs";
+import { fmtAgo, fmtNum } from "~/lib/format";
 import { cn } from "~/lib/utils";
-import { type AutoRun, autoRunQuery, autoRunsQuery } from "~/queries/auto";
+import { type AutoNeed, type AutoRun, autoRunQuery, autoRunsQuery } from "~/queries/auto";
 import type { Route } from "./+types/automation";
 
 export function meta({}: Route.MetaArgs) {
   return [{ title: "Automation · Dispatcher" }];
 }
-
-/** The jobs and when hp's timers start them (auto/hp/*.timer, Europe/Warsaw). */
-const JOBS = [
-  ["scout", "Scout", "Daily 06:00", "New apps and the app-store backlog → proposals"],
-  ["monitor", "Monitor", "Daily 06:30", "Read-only routine check"],
-  ["build", "Build", "Daily 07:15", "Candidates → tested, approved drafts"],
-  ["publish", "Publish", "When a slot frees", "Approved drafts → live templates, 3 a day at most; also checked every 6 h from 00:40"],
-  ["upgrades", "Upgrades", "Mondays 09:30", "Upgrade queue report"],
-  ["recheck", "Recheck", "Sundays 05:00", "Old skips whose reason may have changed"],
-] as const;
 
 const STATUS: Record<AutoRun["status"], { label: string; className: string }> = {
   running: { label: "Running", className: "text-primary" },
@@ -52,103 +44,141 @@ function duration(run: AutoRun) {
   return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 }
 
+const DAYS = [14, 30, 90];
+const ONE_OFF = "once";
+const LINK = "underline decoration-current/40 underline-offset-3 hover:decoration-current";
+/** The row's columns from sm; below it the first four share a line. */
+const ROW = "grid w-full gap-1 px-3 py-2 text-left text-sm sm:grid-cols-[3.5rem_6rem_7.5rem_1fr_3.5rem] sm:gap-3";
+const ROW_HEAD = "flex flex-wrap items-baseline gap-x-3 sm:contents";
+const STATUS_TEXT = "text-xs font-medium uppercase tracking-wide sm:pt-0.5";
+
+type Entry = { at: number; run: AutoRun } | { at: number; gap: Gap };
+
 export default function AutomationPage() {
   const [params, set] = useUrlState();
-  const days = Number(params.get("days")) === 30 ? 30 : 14;
-  const runs = useQuery(autoRunsQuery(days));
+  const days = DAYS.find((d) => d === Number(params.get("days"))) ?? DAYS[0];
+  const job = params.get("job");
+  const onlyProblems = params.get("show") === "problems";
+  const query = useQuery(autoRunsQuery(days));
   const open = params.get("run");
-  const now = new Date().toISOString();
+  const now = Date.now();
+  useHashFollow(query.isSuccess);
 
-  const byDay: [string, AutoRun[]][] = [];
-  for (const run of runs.data?.runs ?? []) {
-    const key = localDay(run.startedAt);
+  const runs = query.data?.runs ?? [];
+  const inJob = (key: string) => !job || (job === ONE_OFF ? isOneOff(key) : key === job);
+  const shown = runs.filter((r) => inJob(r.job));
+  const gaps = query.isSuccess ? missingRuns(runs, days, now).filter((g) => inJob(g.job.key)) : [];
+  const troubled = shown.filter((r) => isProblem(r, now));
+  const entries: Entry[] = [
+    ...(onlyProblems ? troubled : shown).map((run) => ({ at: Date.parse(run.startedAt), run })),
+    ...gaps.map((gap) => ({ at: gap.due, gap })),
+  ].sort((a, b) => b.at - a.at);
+  const byDay: [string, Entry[]][] = [];
+  for (const e of entries) {
+    const key = localDay(new Date(e.at).toISOString());
     const last = byDay[byDay.length - 1];
-    if (last && last[0] === key) last[1].push(run);
-    else byDay.push([key, [run]]);
+    if (last && last[0] === key) last[1].push(e);
+    else byDay.push([key, [e]]);
   }
 
   return (
     <main className="viz shell space-y-6 py-6">
-      <PageHeader
-        title="Automation"
-        sub="What the unattended jobs on pop-os did: every run with its report and log. Times are your local time."
-      />
+      <PageHeader title="Automation" sub="What the unattended jobs on pop-os did, and what they need from you. Times are your local time." />
 
-      {runs.isError && (
+      {query.isError && (
         <p role="alert" className="text-sm text-(--viz-critical)">
           Couldn&apos;t load the runs. Check that the API is running, then reload.
         </p>
       )}
 
-      <div className={cn(DOCKET, "sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6")}>
-        {JOBS.map(([job, label, when, what]) => {
-          const last = runs.data?.runs.find((r) => r.job === job);
-          const s = last ? STATUS[last.status] : undefined;
-          return (
-            <div key={job} className="min-w-0 space-y-1.5 px-4 py-3">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-sm font-semibold">{label}</span>
-                <span className="text-xs text-muted-foreground">{when}</span>
+      {!query.isError && (
+        <div className={cn(DOCKET, "grid-cols-2 lg:grid-cols-3 xl:grid-cols-6")}>
+          {JOBS.map((j) => {
+            const last = runs.find((r) => r.job === j.key);
+            const s = last && statusOf(last, now);
+            const next = nextRun(j, now);
+            const owed = last?.retryAt && (last.status === "limit" || last.status === "deferred");
+            return (
+              <div key={j.key} className="min-w-0 space-y-1.5 px-3 py-3 sm:px-4">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                  <span className="text-sm font-semibold">{j.label}</span>
+                  <span className="text-xs text-muted-foreground">{schedule(j)}</span>
+                </div>
+                {query.isPending ? (
+                  <Skeleton className="h-5 w-32" />
+                ) : last && s ? (
+                  <p className="text-sm">
+                    <Link to={runLink(last.id, days)} preventScrollReset className={LINK}>
+                      <span className={cn("font-medium", s.className)}>{s.label}</span>{" "}
+                      <span className="text-muted-foreground tabular-nums">{fmtAgo(last.startedAt, new Date(now).toISOString())} ago</span>
+                    </Link>
+                  </p>
+                ) : (
+                  <p className="text-sm text-muted-foreground">No run in {days} days</p>
+                )}
+                {owed ? (
+                  <p className="text-xs text-(--viz-caution)">Resumes {shortDayClock.format(new Date(last.retryAt!))}</p>
+                ) : (
+                  next && <p className="text-xs">Next {shortDayClock.format(next)}</p>
+                )}
+                <p className="text-xs text-muted-foreground max-sm:hidden">{j.what}</p>
               </div>
-              {runs.isPending ? (
-                <Skeleton className="h-5 w-32" />
-              ) : last && s ? (
-                <button
-                  type="button"
-                  onClick={() => set({ run: last.id })}
-                  className="block w-full cursor-pointer text-left text-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <span className={cn("font-medium", s.className)}>{s.label}</span>{" "}
-                  <span className="text-muted-foreground tabular-nums">{fmtAgo(last.startedAt, now)} ago</span>
-                </button>
-              ) : (
-                <p className="text-sm text-muted-foreground">No run in {days} days</p>
-              )}
-              {last?.retryAt && (last.status === "limit" || last.status === "deferred") && (
-                <p className="text-xs text-(--viz-caution)">Resumes {shortDayClock.format(new Date(last.retryAt))}</p>
-              )}
-              <p className="text-xs text-muted-foreground">{what}</p>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
+
+      {query.isSuccess && <NeedsYou needs={query.data.needs} days={days} />}
 
       <Section
         id="runs"
         title="Runs"
-        text={`Newest first, the last ${days} days. A publish check that found nothing to do keeps only its latest; checks hp makes without waking pop-os aren't listed.`}
+        text="Newest first. Open a run for its report and log. A scheduled run that left no trace is listed as missing. Publishing is also checked every 6 hours, and a check that finds nothing to publish isn't listed."
       >
-        <div className="flex gap-3 text-sm">
-          {[14, 30].map((d) => (
-            <button
-              key={d}
-              type="button"
-              aria-pressed={days === d}
-              onClick={() => set({ days: d === 14 ? null : String(d) })}
-              className="cursor-pointer text-muted-foreground underline-offset-3 hover:text-foreground aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:underline"
-            >
-              {d} days
-            </button>
-          ))}
+        <div className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
+          <Choices
+            label="Job"
+            value={job ?? ""}
+            options={[["", "All jobs"], ...JOBS.map((j) => [j.key, j.label] as const), [ONE_OFF, "One-offs"]]}
+            onPick={(v) => set({ job: v || null })}
+          />
+          <Choices
+            label="Outcome"
+            value={onlyProblems ? "problems" : ""}
+            options={[["", "Every run"], ["problems", "Problems only"]]}
+            onPick={(v) => set({ show: v || null })}
+          />
+          <Choices
+            label="Range"
+            value={String(days)}
+            options={DAYS.map((d) => [String(d), `${d} days`] as const)}
+            onPick={(v) => set({ days: v === String(DAYS[0]) ? null : v })}
+          />
         </div>
-        {runs.isPending && <Skeleton className="h-64 w-full" />}
-        {runs.isSuccess && byDay.length === 0 && (
+        {query.isPending && <Skeleton className="h-64 w-full" />}
+        {query.isSuccess && (
           <p className="text-sm text-muted-foreground">
-            No runs recorded yet. Each job posts itself here when it starts and when it ends.
+            <Fig>{fmtNum(shown.length)}</Fig> {shown.length === 1 ? "run" : "runs"} in <Fig>{days}</Fig> days: <Fig>{fmtNum(troubled.length)}</Fig> with a
+            problem, <Fig>{fmtNum(gaps.length)}</Fig> missing.
           </p>
         )}
-        {byDay.map(([key, dayRuns]) => (
+        {byDay.map(([key, dayEntries]) => (
           <div key={key} className="space-y-1">
-            <h3 className="pt-2 text-sm font-semibold">{dayHeading.format(new Date(dayRuns[0].startedAt))}</h3>
+            <h3 className="pt-2 text-sm font-semibold">{dayHeading.format(dayEntries[0].at)}</h3>
             <ul className="divide-y border">
-              {dayRuns.map((run) => (
-                <RunRow
-                  key={run.id}
-                  run={run}
-                  open={open === run.id}
-                  onToggle={() => set({ run: open === run.id ? null : run.id })}
-                />
-              ))}
+              {dayEntries.map((e) =>
+                "run" in e ? (
+                  <RunRow
+                    key={e.run.id}
+                    run={e.run}
+                    now={now}
+                    open={open === e.run.id}
+                    onToggle={() => set({ run: open === e.run.id ? null : e.run.id })}
+                  />
+                ) : (
+                  <GapRow key={`${e.gap.job.key}-${e.at}`} gap={e.gap} />
+                ),
+              )}
             </ul>
           </div>
         ))}
@@ -157,30 +187,108 @@ export default function AutomationPage() {
   );
 }
 
-function RunRow({ run, open, onToggle }: { run: AutoRun; open: boolean; onToggle: () => void }) {
-  const s = STATUS[run.status] ?? STATUS.failed;
-  const job = JOBS.find(([j]) => j === run.job)?.[1] ?? run.job;
+/** The run opened in the list, whatever the list was filtered to. */
+const runLink = (id: string, days: number) => `?${days === DAYS[0] ? "" : `days=${days}&`}run=${id}#${id}`;
+
+const statusOf = (run: AutoRun, now: number) =>
+  diedSilently(run, now) ? { label: "Never ended", className: "text-(--viz-critical)" } : (STATUS[run.status] ?? STATUS.failed);
+
+function Choices({
+  label,
+  value,
+  options,
+  onPick,
+}: {
+  label: string;
+  value: string;
+  options: (readonly [string, string])[];
+  onPick: (value: string) => void;
+}) {
   return (
-    <li id={run.id}>
+    <div role="group" aria-label={label} className="flex flex-wrap gap-x-3 gap-y-1">
+      {options.map(([key, text]) => (
+        <button
+          key={key}
+          type="button"
+          aria-pressed={value === key}
+          onClick={() => onPick(key)}
+          className="cursor-pointer py-0.5 text-muted-foreground underline-offset-3 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:underline"
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** What the latest reports ask of the owner. */
+function NeedsYou({ needs, days }: { needs: AutoNeed[]; days: number }) {
+  return (
+    <Section
+      id="needs"
+      title="Needs you"
+      text="Copied from the latest reports. The monitor goes over everything each morning, so its list replaces older ones."
+    >
+      {needs.length === 0 && <p className="text-sm text-muted-foreground">No report in the last 7 days asks for anything.</p>}
+      {needs.map((n) => (
+        <article key={n.id} className="max-w-[80ch] text-sm leading-relaxed">
+          <h3 className="text-sm font-semibold">
+            {n.title && `${n.title} · `}
+            <Link to={runLink(n.id, days)} preventScrollReset className={LINK}>
+              {jobLabel(n.job)}, {shortDayClock.format(new Date(n.startedAt))}
+            </Link>
+          </h3>
+          <Markdown remarkPlugins={[remarkGfm]} components={md}>
+            {n.text}
+          </Markdown>
+        </article>
+      ))}
+    </Section>
+  );
+}
+
+function GapRow({ gap }: { gap: Gap }) {
+  return (
+    <li className={ROW}>
+      <span className={ROW_HEAD}>
+        <span className="tabular-nums text-muted-foreground">{clock.format(gap.due)}</span>
+        <span className="font-medium">{gap.job.label}</span>
+        <span className={cn(STATUS_TEXT, "text-(--viz-caution)")}>Missing</span>
+      </span>
+      <span className="text-muted-foreground">Due then, but Dispatcher has no record of it. It didn&apos;t start, or it couldn&apos;t post here.</span>
+    </li>
+  );
+}
+
+function RunRow({ run, now, open, onToggle }: { run: AutoRun; now: number; open: boolean; onToggle: () => void }) {
+  const s = statusOf(run, now);
+  return (
+    <li id={run.id} className="scroll-mt-4 lg:scroll-mt-20">
       <button
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className="grid w-full cursor-pointer gap-1 px-3 py-2 text-left text-sm outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:grid-cols-[3.5rem_5.5rem_7.5rem_1fr_3.5rem] sm:gap-3"
+        className={cn(ROW, "cursor-pointer outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset")}
       >
-        <span className="tabular-nums text-muted-foreground">{clock.format(new Date(run.startedAt))}</span>
-        <span className="font-medium">{job}</span>
-        <span className={cn("text-xs font-medium uppercase tracking-wide sm:pt-0.5", s.className)}>{s.label}</span>
-        <span className="min-w-0">
-          {run.summary || <span className="text-muted-foreground">No report</span>}
-          {run.retryAt && (run.status === "limit" || run.status === "deferred") && (
-            <span className="block text-xs text-(--viz-caution)">
-              Resumes {shortDayClock.format(new Date(run.retryAt))}
-            </span>
-          )}
+        <span className={ROW_HEAD}>
+          <span className="tabular-nums text-muted-foreground">{clock.format(new Date(run.startedAt))}</span>
+          <span className="min-w-0 font-medium">
+            {jobLabel(run.job)}
+            {isOneOff(run.job) && (
+              <span className="text-xs font-normal break-words text-muted-foreground max-sm:ml-1.5 sm:block">{run.job.slice(5)}</span>
+            )}
+            {run.codex && <span className="text-xs font-normal text-muted-foreground max-sm:ml-1.5 sm:block">by Codex</span>}
+          </span>
+          <span className={cn(STATUS_TEXT, s.className)}>{s.label}</span>
+          <span className="tabular-nums text-muted-foreground max-sm:ml-auto sm:order-last sm:text-right">
+            {run.status === "running" ? "…" : duration(run)}
+          </span>
         </span>
-        <span className="tabular-nums text-muted-foreground sm:text-right">
-          {run.status === "running" ? "…" : duration(run)}
+        <span className="min-w-0">
+          <span className={cn("block", !open && "line-clamp-2")}>{run.summary || <span className="text-muted-foreground">No report</span>}</span>
+          {run.retryAt && (run.status === "limit" || run.status === "deferred") && (
+            <span className="block text-xs text-(--viz-caution)">Resumes {shortDayClock.format(new Date(run.retryAt))}</span>
+          )}
         </span>
       </button>
       {open && <RunDetail id={run.id} />}
@@ -232,7 +340,7 @@ function RunDetail({ id }: { id: string }) {
   const run = q.data;
   const { messages, report } = splitReport(run.report ?? "");
   return (
-    <div className="space-y-3 border-t bg-background px-3 py-3 text-sm sm:pl-[calc(3.5rem+5.5rem+1.5rem+0.75rem)]">
+    <div className="space-y-3 border-t bg-background px-3 py-3 text-sm sm:pl-[calc(3.5rem+6rem+1.5rem+0.75rem)]">
       <p className="text-xs text-muted-foreground tabular-nums">
         {run.id}
         {run.exitCode != null && ` · exit ${run.exitCode}`}

@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,6 +25,7 @@ type impactDay struct {
 	Catalog *rankRange `json:"catalog"`
 	Popular *rankRange `json:"popular"`
 	Search  *int       `json:"search"` // 0 outside returned results, nil if not sampled
+	seen    bool       // listed and sampled that day
 }
 type rankRange struct {
 	First int `json:"first"`
@@ -46,15 +48,26 @@ type impactEdit struct {
 	Description *impactText `json:"description,omitempty"`
 	NoteID      uint        `json:"noteId,omitempty"`
 }
+
+// A template's changes on one day share a row: nothing can tell them apart.
 type impactChange struct {
-	Date    string        `json:"date"`
-	Change  string        `json:"change"`
-	Query   string        `json:"query,omitempty"`
-	NoteID  uint          `json:"noteId,omitempty"`
-	Edits   []impactEdit  `json:"edits,omitempty"`
+	Date   string       `json:"date"`
+	Change string       `json:"change"` // "Name, Upgrade" when both happened
+	Query  string       `json:"query,omitempty"`
+	NoteID uint         `json:"noteId,omitempty"`
+	Edits  []impactEdit `json:"edits,omitempty"`
+	// Days is how many full days each side compares. It falls short of the
+	// window while the days after are still "running", when the "baseline" is
+	// too young or when a "gap" in the readings cuts it.
+	Days    int           `json:"days"`
+	Short   string        `json:"short,omitempty"`
 	Before  *impactTotals `json:"before"`
 	After   *impactTotals `json:"after"`
+	Search  *impactSearch `json:"search"`
+	Health  *impactScores `json:"health"`
+	Moved   impactMoved   `json:"moved"`
 	Overlap bool          `json:"overlap"`
+	Nearby  []impactNear  `json:"nearby,omitempty"`
 }
 type quietPeriod struct {
 	Days       int     `json:"days"`
@@ -72,12 +85,16 @@ type impactTemplate struct {
 	Days             []impactDay    `json:"days,omitempty"`
 	SearchQuery      string         `json:"searchQuery,omitempty"`
 	Keywords         []string       `json:"keywords,omitempty"`
+	published        string
 }
 type impactResponse struct {
 	SampledAt time.Time         `json:"sampledAt"`
 	Stale     bool              `json:"stale"`
 	Window    int               `json:"window"`
 	Templates []*impactTemplate `json:"templates"`
+	// The whole catalog, only when no template is named.
+	Kinds []impactKind `json:"kinds,omitempty"`
+	Days  []catalogDay `json:"days,omitempty"`
 }
 
 func handleImpact(db *gorm.DB) http.HandlerFunc {
@@ -111,7 +128,7 @@ func handleImpact(db *gorm.DB) http.HandlerFunc {
 }
 
 func impactSum(days []impactDay, start, n int) *impactTotals {
-	if start < 0 || start+n > len(days) {
+	if n < 1 || start < 0 || start+n > len(days) {
 		return nil
 	}
 	total := &impactTotals{Deployments: pointerTo(int64(0))}
@@ -175,29 +192,76 @@ func quietWatch(days []impactDay, count func(impactDay) *int64) *quietPeriod {
 func projectsOn(d impactDay) *int64    { return d.Projects }
 func deploymentsOn(d impactDay) *int64 { return d.Deployments }
 
+// fullDays counts the complete days running from i, up to n.
+func fullDays(days []impactDay, i, step, n int) int {
+	k := 0
+	for ; k < n && i >= 0 && i < len(days) && days[i].Complete && days[i].Projects != nil; k++ {
+		i += step
+	}
+	return k
+}
+
 func (t *impactTemplate) compare(n int) {
 	sort.SliceStable(t.Changes, func(i, j int) bool { return t.Changes[i].Date > t.Changes[j].Date })
+	t.Changes = mergeDays(t.Changes)
 	for i := range t.Changes {
 		c := &t.Changes[i]
 		pos := sort.Search(len(t.Days), func(k int) bool { return t.Days[k].Date >= c.Date })
 		if pos == len(t.Days) || t.Days[pos].Date != c.Date {
 			continue
 		}
-		c.Before = impactSum(t.Days, pos-n, n)
-		c.After = impactSum(t.Days, pos+1, n)
-		for j, other := range t.Changes {
-			if i == j || other.Change == "Selected date" {
-				continue
-			}
-			if c.Date == other.Date && c.Change == other.Change && c.NoteID == other.NoteID {
+		before, after := fullDays(t.Days, pos-1, -1, n), fullDays(t.Days, pos+1, 1, n)
+		c.Days = min(before, after)
+		switch {
+		case c.Days == n:
+		case before < after:
+			c.Short = "baseline"
+		case pos+after >= len(t.Days)-2: // up to yesterday
+			c.Short = "running"
+		default:
+			c.Short = "gap"
+		}
+		c.Before = impactSum(t.Days, pos-c.Days, c.Days)
+		c.After = impactSum(t.Days, pos+1, c.Days)
+		for _, other := range t.Changes {
+			if other.Date == c.Date || other.Change == "Selected date" {
 				continue
 			}
 			if other.Date >= t.Days[max(0, pos-n)].Date && other.Date <= t.Days[min(len(t.Days)-1, pos+n)].Date {
 				c.Overlap = true
-				break
+				c.Nearby = append(c.Nearby, impactNear{other.Date, other.Change})
 			}
 		}
 	}
+}
+
+// mergeDays folds a day's changes, sorted by date, into one. A date picked
+// by hand stays separate.
+func mergeDays(changes []impactChange) []impactChange {
+	out := changes[:0:0]
+	for _, c := range changes {
+		i := slices.IndexFunc(out, func(o impactChange) bool {
+			return o.Date == c.Date && o.Change != "Selected date" && c.Change != "Selected date"
+		})
+		if i < 0 {
+			out = append(out, c)
+			continue
+		}
+		o := &out[i]
+		for _, kind := range strings.Split(c.Change, ", ") {
+			if !slices.ContainsFunc(strings.Split(o.Change, ", "), func(k string) bool { return strings.EqualFold(k, kind) }) {
+				o.Change += ", " + kind
+			}
+		}
+		o.Edits = append(o.Edits, c.Edits...)
+		if o.Query == "" {
+			o.Query = c.Query
+		}
+		if o.NoteID == 0 {
+			o.NoteID = c.NoteID
+		}
+	}
+	return out
 }
 
 // Explicit experiment tables give the notebook a way to date past edits
@@ -345,13 +409,14 @@ type impactReading struct {
 	LastAt                       time.Time
 	Projects, Deployments        *int64
 	Health                       *float64
+	Published                    string
 	Covered, ShortGap, Reimaged  bool
 	Edits                        []impactEdit `gorm:"serializer:json"`
 }
 
 const impactSQL = `
 WITH samples AS (
- SELECT id, template_id, name, code, sampled_at, template_health, listing_description,
+ SELECT id, template_id, name, code, sampled_at, published_at, template_health, listing_description,
   strftime(timezone('UTC', sampled_at), '%Y-%m-%d') AS d,
   lag(sampled_at) OVER w AS prior_at,
   projects - lag(projects) OVER w AS gain,
@@ -367,12 +432,12 @@ WITH samples AS (
  WINDOW w AS (PARTITION BY template_id ORDER BY sampled_at, id)
 )
 SELECT template_id,d AS date,last(name ORDER BY sampled_at,id) AS name,last(code ORDER BY sampled_at,id) AS code,
- max(sampled_at) AS last_at,last(template_health ORDER BY sampled_at,id) AS health,
- -- A short outage inside a day still has both counter readings in
- -- that same bucket. A gap across midnight could move gains between days.
+ max(sampled_at) AS last_at,coalesce(strftime(timezone('UTC',max(published_at)),'%Y-%m-%d'),'') AS published,last(template_health ORDER BY sampled_at,id) AS health,
+ -- An outage inside a day still has both counter readings in that same
+ -- bucket, however long it was. A gap across midnight could move gains
+ -- between days.
  bool_and(coalesce(sampled_at - prior_at <= INTERVAL '150 minutes' OR
-   (sampled_at - prior_at <= INTERVAL '6 hours' AND
-    strftime(timezone('UTC',prior_at),'%Y-%m-%d')=d),false)) AS covered,
+    strftime(timezone('UTC',prior_at),'%Y-%m-%d')=d,false)) AS covered,
  bool_or(sampled_at - prior_at > INTERVAL '150 minutes') AS short_gap,
  cast(sum(CASE WHEN gain IS NOT NULL THEN greatest(0,gain) END) AS BIGINT) AS projects,
  CASE WHEN count(deploys)=count(*) THEN cast(sum(greatest(0,deploys)) AS BIGINT) END AS deployments,
@@ -423,7 +488,8 @@ func loadImpact(db *gorm.DB, now time.Time, n int, code, query, on string) (*imp
 			continue
 		}
 		d := &t.Days[i]
-		d.Health = r.Health
+		d.Health, d.seen = r.Health, true
+		t.published = r.Published
 		if r.Covered {
 			d.Projects, d.Deployments = r.Projects, r.Deployments
 			d.ShortGap = r.ShortGap
@@ -464,6 +530,10 @@ func loadImpact(db *gorm.DB, now time.Time, n int, code, query, on string) (*imp
 		return nil, err
 	}
 	addExperimentRows(notes, byCode, first.Format(time.DateOnly), today.Format(time.DateOnly))
+	history, err := loadSearchHistory(db, byID, dates, first)
+	if err != nil {
+		return nil, err
+	}
 	for _, t := range out.Templates {
 		if on != "" {
 			t.Changes = append(t.Changes, impactChange{Date: on, Change: "Selected date", Query: query})
@@ -473,12 +543,23 @@ func loadImpact(db *gorm.DB, now time.Time, n int, code, query, on string) (*imp
 			t.QuietDeployments = quietWatch(t.Days, deploymentsOn)
 		}
 		t.compare(n)
-		if code == "" {
-			t.Days = nil
-			continue
+		t.judge(n, history, dates)
+		if code != "" {
+			if err := t.positions(db, dates, first, query); err != nil {
+				return nil, err
+			}
 		}
-		if err := t.positions(db, dates, first, query); err != nil {
-			return nil, err
+	}
+	if code == "" {
+		out.Kinds = summarizeKinds(out.Templates, dates)
+		out.Days = catalogDays(out.Templates, history, dates)
+		for _, t := range out.Templates {
+			t.Days = nil
+			for _, c := range t.Changes {
+				if c.Search != nil {
+					c.Search.Moves = c.Search.Moves[:min(3, len(c.Search.Moves))]
+				}
+			}
 		}
 	}
 	sort.SliceStable(out.Templates, func(i, j int) bool {

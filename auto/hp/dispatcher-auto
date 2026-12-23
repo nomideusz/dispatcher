@@ -64,6 +64,18 @@ schedule() {
   return 1
 }
 
+after_publish() {
+  schedule "$(pop next 2>/dev/null)" || return 0
+  # Missed timers can fire together when hp boots. Publish returns 75
+  # without waiting if another job got the lock first.
+  if [ "$1" -eq 75 ]; then
+    log "publish: another job holds the lock; retrying in 15 minutes"
+    publish_at "$(($(date +%s) + 900))"
+  else
+    log "publish: still due after a publish run; the fallback timer will look again"
+  fi
+}
+
 # hp has the synced approved list, drafts and publish log, so it decides here, without
 # touching pop-os, whether a publish run has anything to do (pop-os waits out the last 15
 # minutes). A failed check falls through to pop-os, which checks again with its own copy.
@@ -95,17 +107,18 @@ log "$JOB ended with $rc"
 # After a build (it approves drafts) or a publish (it fills slots), ask pop-os, whose files
 # are fresher than the synced copies here, when publishing is next due: publish right away
 # after a build if a slot is free, otherwise set the timer for the slot.
-case "$JOB" in
-  build | build-retry | publish | publish-retry)
-    if [ $rc -ne 76 ]; then
+if [ "$rc" -ne 76 ]; then
+  case "$JOB" in
+    build | build-retry)
       if schedule "$(pop next 2>/dev/null)"; then
-        case "$JOB" in
-          build*) pop publish; log "publish ended with $?"; schedule "$(pop next 2>/dev/null)" && log "publish: still due after a publish run; the fallback timer will look again" ;;
-          *) log "publish: still due after a publish run; the fallback timer will look again" ;;
-        esac
-      fi
-    fi ;;
-esac
+        pop publish
+        publish_rc=$?
+        log "publish ended with $publish_rc"
+        after_publish "$publish_rc"
+      fi ;;
+    publish | publish-retry) after_publish "$rc" ;;
+  esac
+fi
 # 76: the Claude usage limit stopped the job (or put it off). A one-off timer runs JOB-retry
 # when the limit resets; it wakes pop-os like any job and resumes the stopped session there.
 if [ $rc -eq 76 ]; then

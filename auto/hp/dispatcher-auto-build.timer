@@ -3,7 +3,7 @@ Description=Dispatcher automation: build (daily tested drafts, never published)
 
 [Timer]
 OnCalendar=*-*-* 07:15:00
-Persistent=false
+Persistent=true
 Unit=dispatcher-auto@build.service
 
 [Install]

@@ -5,7 +5,7 @@ Description=Dispatcher automation: publish fallback check (runs are set for the 
 # hp checks its synced copies without touching pop-os; this only catches a timer lost to a
 # reboot of hp or an approval that set none.
 OnCalendar=*-*-* 00/6:40:00
-Persistent=false
+Persistent=true
 Unit=dispatcher-auto@publish.service
 
 [Install]

@@ -27,7 +27,7 @@ const (
 	verdictMinPositives = 4
 	verdictMinGroup     = 5
 	// minOutcomeRise is the dollars of lifetime earnings a template must add
-	// between its day-14 and outcome readings to count as having paid off.
+	// between its day-21 and outcome readings to count as having paid off.
 	minOutcomeRise = 1.0
 	// Twenty CRM is half of all lifetime kickback; left in, it would decide
 	// the originals-vs-competitive split by itself.
@@ -58,9 +58,11 @@ type verdictSubject struct {
 	FirstSeenAt time.Time
 	// Published: still in the catalog at the latest sample.
 	Published bool
-	// Services from the first snapshot at or after the read day that
-	// recorded them, so it stays fixed like the reading.
-	Services int64
+	// First service count from day 21 through the close of the reading window.
+	Services       int64
+	DeploymentDays *int `gorm:"-"`
+	ActiveNow      bool
+	Lifetime       float64
 	// FirstPaidAt is the first payout attributed to it. Railway's
 	// total_earnings lags payouts by up to a day, so P1 reads both.
 	FirstPaidAt *time.Time
@@ -120,11 +122,14 @@ type verdictBacktest struct {
 }
 
 type templateVerdict struct {
-	TemplateID string          `json:"templateId"`
-	State      string          `json:"state"` // too early, pre-tracking, keep, watch, no signal
-	Reading    *verdictReading `json:"reading"`
-	P1         *bool           `json:"p1"`
-	P2         *bool           `json:"p2"`
+	TemplateID     string          `json:"templateId"`
+	Current        *assessment     `json:"current"`
+	DeploymentDays *int            `json:"deploymentDays"`
+	Services       int64           `json:"services"`
+	State          string          `json:"state"` // too early, pre-tracking, keep, watch, no signal
+	Reading        *verdictReading `json:"reading"`
+	P1             *bool           `json:"p1"`
+	P2             *bool           `json:"p2"`
 }
 
 type judgedCheckpoint struct {
@@ -133,8 +138,9 @@ type judgedCheckpoint struct {
 }
 
 type verdictsResponse struct {
-	TrackedSince   time.Time `json:"trackedSince"`
-	MinOutcomeRise float64   `json:"minOutcomeRise"`
+	Validation     []signalTest `json:"validation"`
+	TrackedSince   time.Time    `json:"trackedSince"`
+	MinOutcomeRise float64      `json:"minOutcomeRise"`
 	// Checkpoint is the latest judged backtest, the one states follow; nil
 	// until the day-45 backtest is first decisive.
 	Checkpoint *judgedCheckpoint `json:"checkpoint"`
@@ -268,8 +274,8 @@ func judgePredictor(g [2][2]int, enough bool) predictorResult {
 	return p
 }
 
-// verdictStates gives every template one state, first match wins. keep and
-// watch follow the judged checkpoint, never the live numbers.
+// verdictStates applies the original paid-early checkpoint. The separate
+// unpaid cohort tests decide watch in applySignalTests.
 func verdictStates(subjects []verdictSubject, trackedSince, now time.Time, checkpoint *verdictBacktest) []templateVerdict {
 	out := make([]templateVerdict, 0, len(subjects))
 	for _, s := range subjects {
@@ -278,6 +284,7 @@ func verdictStates(subjects []verdictSubject, trackedSince, now time.Time, check
 		if v.Reading != nil && !s.preTracking(trackedSince) {
 			a, b := p1(s, v.Reading), p2(s, v.Reading)
 			v.P1, v.P2 = &a, &b
+			v.DeploymentDays, v.Services = s.DeploymentDays, s.Services
 		}
 		switch {
 		case now.Before(s.FirstSeenAt.Add(days(verdictReadDay)).Add(verdictTolerance)):
@@ -286,8 +293,6 @@ func verdictStates(subjects []verdictSubject, trackedSince, now time.Time, check
 			v.State = "pre-tracking"
 		case *v.P1 && checkpoint != nil && checkpoint.P1.Result == "pass":
 			v.State = "keep"
-		case *v.P2 && checkpoint != nil && checkpoint.P2.Result == "pass":
-			v.State = "watch"
 		default:
 			v.State = "no signal"
 		}
@@ -336,7 +341,7 @@ func judgeVerdictCheckpoints(db *gorm.DB) error {
 		}
 		log.Printf("verdict: day %d judged: P1 %s, P2 %s (n = %d)", h, b.P1.Result, b.P2.Result, b.N)
 	}
-	return nil
+	return judgeSignals(db, subjects, now)
 }
 
 func loadVerdictCheckpoints(db *gorm.DB) (map[int]judgedCheckpoint, error) {
@@ -394,6 +399,16 @@ func handleVerdicts(db *gorm.DB) http.HandlerFunc {
 			}
 		}
 		resp.Templates = verdictStates(subjects, *trackedSince, now, latest)
+		resp.Validation, err = signalTests(db.WithContext(ctx), subjects, now)
+		if err != nil {
+			fail(err)
+			return
+		}
+		applySignalTests(&resp)
+		if err := applyAssessments(db.WithContext(ctx), subjects, &resp, now); err != nil {
+			fail(err)
+			return
+		}
 		writeJSON(w, http.StatusOK, resp)
 	}
 }
@@ -403,14 +418,16 @@ func loadVerdictSubjects(db *gorm.DB) ([]verdictSubject, error) {
 	err := db.Raw(`
 		WITH seen AS (
 			SELECT template_id, MIN(sampled_at) AS first_seen_at, MAX(sampled_at) AS last_seen_at,
-			       arg_max(name, sampled_at) AS name
+			       arg_max(name, sampled_at) AS name, arg_max(total_payout, sampled_at) AS lifetime,
+			       arg_max(active_projects > 0 OR COALESCE(active_deployments,0) > 0, sampled_at) AS active_now
 			FROM template_snapshots WHERE status = 'PUBLISHED' GROUP BY template_id
 		)
-		SELECT seen.template_id, seen.name, COALESCE(o.origin, '') AS origin, seen.first_seen_at,
+		SELECT seen.template_id, seen.name, seen.lifetime, seen.active_now, COALESCE(o.origin, '') AS origin, seen.first_seen_at,
 		       seen.last_seen_at = (SELECT MAX(last_seen_at) FROM seen) AS published,
 		       COALESCE((SELECT arg_min(s.services, s.sampled_at) FROM template_snapshots s
 		                 WHERE s.template_id = seen.template_id AND s.services > 0
-		                   AND s.sampled_at >= seen.first_seen_at + INTERVAL ` + fmt.Sprint(verdictReadDay) + ` DAY), 0) AS services,
+		                   AND s.sampled_at >= seen.first_seen_at + INTERVAL ` + fmt.Sprint(verdictReadDay) + ` DAY
+		                   AND s.sampled_at <= seen.first_seen_at + INTERVAL ` + fmt.Sprint(verdictReadDay+1) + ` DAY), 0) AS services,
 		       (SELECT MIN(p.created_at) FROM payouts p
 		         WHERE p.template_id = seen.template_id AND p.amount_cents > 0) AS first_paid_at
 		FROM seen LEFT JOIN template_origins o USING (template_id)
@@ -446,5 +463,5 @@ func loadVerdictSubjects(db *gorm.DB) ([]verdictSubject, error) {
 			s.rows = append(s.rows, row)
 		}
 	}
-	return subjects, nil
+	return subjects, loadDeploymentDays(db, byID)
 }

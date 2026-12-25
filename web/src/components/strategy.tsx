@@ -642,11 +642,12 @@ export function LaunchEvidence({ model }: { model: StrategyModel }) {
 export function EarlyRead({ verdicts }: { verdicts: VerdictsResponse | null | undefined }) {
   const c = verdicts?.checkpoint;
   if (!verdicts || !c) return null;
-  const count = (state: string) => verdicts.templates.filter((v) => v.state === state).length;
+  const late = verdicts.templates.flatMap((v) => v.p1 === false && v.current && v.current.earnedCents > 0 ? [v.current] : []);
+  const lateCents = late.reduce((s, v) => s + v.earnedCents, 0);
   const rose = `added ${fmtUsd(verdicts.minOutcomeRise)}+ by day ${c.horizon}`;
   return (
     <section className="min-w-0 space-y-2">
-      <h3 className="text-base font-semibold">Does day 21 tell?</h3>
+      <h3 className="text-base font-semibold">Does an early payment predict later earnings?</h3>
       <div className={cn(DOCKET, "sm:grid-cols-3")}>
         <DocketCell small label="Paid by day 21" value={`${fmtNum(c.p1.truePositives)} of ${fmtNum(c.p1.trueN)}`}>
           {rose}
@@ -654,18 +655,18 @@ export function EarlyRead({ verdicts }: { verdicts: VerdictsResponse | null | un
         <DocketCell small label="Nothing by day 21" value={`${fmtNum(c.p1.falsePositives)} of ${fmtNum(c.p1.falseN)}`}>
           {rose}
         </DocketCell>
-        <DocketCell small label="Read today" value={`${fmtNum(count("keep"))} keep`}>
-          <Fig>{fmtNum(count("no signal"))}</Fig> no signal, <Fig>{fmtNum(count("too early"))}</Fig> under 22 days old.{" "}
-          <Link to="/templates?sort=verdict" className="text-primary underline">
-            Templates by verdict
+        <DocketCell small label="Paid later" value={fmtUsd(lateCents / 100)}>
+          In the last 30 days from{" "}
+          <Link to="/templates?filter=late&sort=current" className="text-primary underline">
+            {fmtNum(late.length)} templates unpaid at day 21
           </Link>
         </DocketCell>
       </div>
       <p className="text-xs text-muted-foreground">
         Tested once, on {fmtDay(c.judgedAt)}, over the <Fig>{fmtNum(c.n)}</Fig> templates that had reached day {c.horizon}
-        {c.p1.result === "pass" ? ". It passed" : c.p1.result === "fail" ? ". It failed, so no template reads keep" : ". Too few to say, so no template reads keep yet"}. The groups are small.
+        {c.p1.result === "pass" ? ". It passed" : c.p1.result === "fail" ? ". It failed" : ". Too few to say"}. The groups are small.
       </p>
-      <VerdictGuide verdicts={verdicts} label="What the Verdict column means" />
+      <VerdictGuide verdicts={verdicts} label="How the early signal and current assessment work" />
     </section>
   );
 }

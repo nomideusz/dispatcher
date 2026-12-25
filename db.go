@@ -135,7 +135,7 @@ func openDB(dsn string) *gorm.DB {
 	if err != nil {
 		log.Fatalf("open database %s: %v", dsn, err)
 	}
-	if err := db.AutoMigrate(&RailwayCredentials{}, &TemplateSnapshot{}, &AutoWithdrawSettings{}, &NotificationTarget{}, &Payout{}, &ServiceImage{}, &ArchivedRepo{}, &TemplateKind{}, &TemplateOrigin{}, &TemplateFix{}, &TemplateUrgent{}, &TemplateUpgrade{}, &VerdictCheckpoint{}, &MarketTemplate{}, &CandidateMark{}, &Proposal{}, &SearchRank{}, &SearchKeyword{}, &EarningSnapshot{}, &ReadmeLink{}, &AutoRun{}, &ResearchNote{}, &WatchedCreator{}, &MarketDay{}); err != nil {
+	if err := db.AutoMigrate(&RailwayCredentials{}, &TemplateSnapshot{}, &AutoWithdrawSettings{}, &NotificationTarget{}, &Payout{}, &ServiceImage{}, &ArchivedRepo{}, &TemplateKind{}, &TemplateOrigin{}, &TemplateFix{}, &TemplateUrgent{}, &TemplateUpgrade{}, &VerdictCheckpoint{}, &SignalCheckpoint{}, &MarketTemplate{}, &CandidateMark{}, &Proposal{}, &SearchRank{}, &SearchKeyword{}, &EarningSnapshot{}, &ReadmeLink{}, &AutoRun{}, &ResearchNote{}, &WatchedCreator{}, &MarketDay{}); err != nil {
 		log.Fatalf("migrate database: %v", err)
 	}
 	// Snapshots taken before templateMetrics was collected recorded the same

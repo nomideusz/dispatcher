@@ -58,8 +58,8 @@ export function paidCurve(life: Life[], last: number, min = 5) {
  * second invoice when it fell due. kept of keptDue: the same for every later
  * invoice. cameBack of skips: skipped invoices followed by one the next
  * month, over those settled either way. A payer who skips and comes back
- * counts as a miss and then as a comeback, never as on time. The same rates
- * Money's forecast renews payers by. */
+ * counts as a miss and then as a comeback, never as on time. Money also uses
+ * the amounts on those bills. */
 export function payerStats(chains: PayerChain[]) {
   const invoices = chains.reduce((s, p) => s + p.invoices, 0);
   const cents = chains.reduce((s, p) => s + p.totalCents, 0);

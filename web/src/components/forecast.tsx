@@ -1,135 +1,92 @@
 import { useMemo } from "react";
-import { GROUPS, groupOf } from "~/components/chart-kit";
-import { DOCKET, DocketCell, Fig } from "~/components/page";
-import { daysToPay, lifeOf, paidCurve, payerStats } from "~/lib/catalog";
+import { Disclosure, DOCKET, DocketCell, Fig } from "~/components/page";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableRowHead } from "~/components/ui/table";
-import { fmtCents, fmtNum } from "~/lib/format";
+import { buildForecast } from "~/lib/forecast";
+import { fmtCents, fmtNum, fmtUsdTick } from "~/lib/format";
 import { cn } from "~/lib/utils";
 import type { TimelineResponse } from "~/queries/analytics";
-import type { PayerChain } from "~/queries/payouts";
+import type { PayoutHistory } from "~/queries/payouts";
 
-const DAY = 86_400_000;
-const H = 30;
 const pct = (v: number) => `${Math.round(v * 100)}%`;
-const ratio = (a: number, of: number) => (of > 0 ? a / of : 0);
+const estimate = (cents: number) => fmtUsdTick(cents / 100);
 
-/** Kickback over the next 30 days, in three parts:
- * - payers due again, each weighted by how often a payer at that step renews,
- *   one that just skipped an invoice by how often such a payer comes back;
- * - new payers on templates that already pay, at the last 30 days' rate;
- * - templates yet to pay: per service group, the chance each one starts
- *   within 30 days at its age (Kaplan–Meier, as on Patterns), times what
- *   the last 30 days' first-time templates brought in each.
- * ponytail: rates are pooled across templates and the last 30 days stand in
- * for the next; per-template renewal odds if the total keeps missing. */
-function useForecast(data: TimelineResponse, payers: PayerChain[]) {
-  return useMemo(() => {
-    const now = Date.parse(data.sampledAt);
-    const monthAgo = now - H * DAY;
-    const firstPaid = new Map(data.templates.map((t) => [t.templateId, t.firstPaidAt ? Date.parse(t.firstPaidAt) : null]));
-
-    const s = payerStats(payers);
-    const first = ratio(s.returned, s.due);
-    const keep = ratio(s.kept, s.keptDue);
-    const back = ratio(s.cameBack, s.skips);
-    const odds = (p: PayerChain) => (p.status === "skipped" ? back : p.invoices >= 2 ? keep : first);
-    const due = payers.filter((p) => p.status !== "lapsed" && Date.parse(p.nextDueAt) <= now + H * DAY);
-    const existing = due.reduce((s, p) => s + p.lastCents * odds(p), 0);
-
-    // New chains of the last 30 days: on a template that had paid before, or
-    // the template's first.
-    const fresh = payers.filter((p) => Date.parse(p.firstAt) >= monthAgo);
-    const onPaying = fresh.filter((p) => (firstPaid.get(p.templateId) ?? Infinity) < Date.parse(p.firstAt));
-    const newPayers = onPaying.reduce((s, p) => s + p.totalCents, 0);
-    const starterCents = fresh.reduce((s, p) => s + p.totalCents, 0) - newPayers;
-    const starters = data.templates.filter((t) => t.firstPaidAt && Date.parse(t.firstPaidAt) >= monthAgo).length;
-    const perStarter = starters > 0 ? starterCents / starters : 0;
-
-    const groups = GROUPS.map((g, i) => {
-      const ts = data.templates.filter((t) => groupOf(t) === i);
-      const life = ts.flatMap((t) => lifeOf(t, now) ?? []);
-      const curve = paidCurve(life, Math.max(0, ...life.map((l) => l.age)) + H);
-      // Past the last day with enough templates (n only falls with the day),
-      // assume nobody else pays.
-      const thin = curve.findIndex((c) => c.share == null);
-      const unpaidAt = (d: number) => 1 - (curve[thin < 0 ? d : Math.min(d, thin - 1)]?.share ?? 0);
-      const unpaid = life.filter((l) => l.paid == null);
-      const expected = unpaid.reduce((s, l) => {
-        const now = unpaidAt(l.age);
-        return s + (now > 0 ? (now - unpaidAt(l.age + H)) / now : 0);
-      }, 0);
-      const days = ts.flatMap((t) => daysToPay(t) ?? []).sort((a, b) => a - b);
-      return {
-        label: g.label,
-        templates: ts.length,
-        unpaid: unpaid.length,
-        paid30: curve[H]?.share ?? null,
-        medianDays: days.length ? days[Math.floor(days.length / 2)] : null,
-        expected,
-        cents: expected * perStarter,
-      };
-    });
-    const expected = groups.reduce((s, g) => s + g.expected, 0);
-    const later = expected * perStarter;
-    return {
-      first, keep, back, due: due.length, existing,
-      onPaying: onPaying.length, newPayers,
-      starters, perStarter, expected, later, groups,
-      total: existing + newPayers + later,
-    };
-  }, [data, payers]);
-}
-
-export function Forecast({ data, payers }: { data: TimelineResponse; payers: PayerChain[] }) {
-  const f = useForecast(data, payers);
+export function Forecast({ data, history }: { data: TimelineResponse; history: PayoutHistory }) {
+  const f = useMemo(() => buildForecast(data, history.payers, history.byTemplate), [data, history]);
+  if (!f.rates.settled) return (
+    <p className="text-sm text-muted-foreground">Waiting for the first renewal cycle to finish before estimating the next 30 days.</p>
+  );
+  const change = f.previous ? (f.total - f.previous) / f.previous : null;
   return (
     <div className="space-y-4">
       <div className={cn(DOCKET, "grid-cols-2 lg:grid-cols-4")}>
-        <DocketCell label="Next 30 days" value={`~${fmtCents(f.total)}`} small>
-          rough; the last 30 days stand in for the next
+        <DocketCell label="Next 30 days" value={`~${estimate(f.total)}`} small>
+          {change == null ? "No prior earnings to compare" : <>
+            <Fig>{change > 0 ? "+" : ""}{pct(change)}</Fig> vs <Fig>{fmtCents(f.previous)}</Fig> in the last 30 days
+          </>}
         </DocketCell>
-        <DocketCell label="Payers due again" value={fmtCents(f.existing)} small>
-          <Fig>{f.due}</Fig> due; first payers renew {pct(f.first)}, returning {pct(f.keep)}, after a skip {pct(f.back)}
+        <DocketCell label="Returning payers" value={estimate(f.existing)} small>
+          <Fig>{fmtNum(f.due)}</Fig> due, including those who missed one payment
         </DocketCell>
-        <DocketCell label="New payers, paying templates" value={fmtCents(f.newPayers)} small>
-          <Fig>{f.onPaying}</Fig> joined in the last 30 days
+        <DocketCell label="New payers" value={estimate(f.newPayers)} small>
+          <Fig>{fmtNum(f.onPaying)}</Fig> joined established templates in the last 30 days
         </DocketCell>
-        <DocketCell label="Templates yet to pay" value={fmtCents(f.later)} small>
-          ~<Fig>{f.expected.toFixed(0)}</Fig> start (<Fig>{f.starters}</Fig> did last 30 days), {fmtCents(f.perStarter)} each
+        <DocketCell label="Newly earning templates" value={estimate(f.later)} small>
+          {f.starters ? <>About <Fig>{Math.round(f.expected)}</Fig> could start earning, at <Fig>{fmtCents(f.perStarter)}</Fig> each</> :
+            "No first payments in the last 30 days to estimate their value"}
         </DocketCell>
       </div>
-      <Table className="sm:min-w-[34rem] lg:max-w-4xl">
+      <p className="text-sm">
+        If returning payers paid the same amount as last time, the estimate would be <Fig>{estimate(f.flat)}</Fig>.
+        <span className="text-muted-foreground"> Both estimates allow for missed payments.</span>
+      </p>
+      <Table>
         <TableHeader>
           <TableRow>
             <TableHead>Size</TableHead>
-            <TableHead className="text-right max-sm:hidden">Templates</TableHead>
-            <TableHead className="text-right">Unpaid</TableHead>
-            <TableHead className="text-right max-sm:hidden" title="Share paid within 30 days of publishing, young templates counted for the days they've been up">
-              Paid by 30d
-            </TableHead>
-            <TableHead className="text-right max-sm:hidden" title="Median days from publishing to the first kickback, among templates that paid">
-              Typical wait
-            </TableHead>
-            <TableHead className="text-right" title="Unpaid templates expected to pay for the first time within 30 days, at their age">
-              Start next 30d
-            </TableHead>
-            <TableHead className="text-right">Worth</TableHead>
+            <TableHead numeric className="max-lg:hidden">Templates</TableHead>
+            <TableHead numeric className="max-sm:hidden">Unpaid</TableHead>
+            <TableHead numeric className="max-lg:hidden" hint="Estimated share earning by day 30, counting young templates for the days observed">Paid by 30d</TableHead>
+            <TableHead numeric className="max-lg:hidden" hint="Median time to the first payment among templates that earned">Typical wait</TableHead>
+            <TableHead numeric hint="Number of unpaid templates expected to earn in the next 30 days">Starts</TableHead>
+            <TableHead numeric className="max-sm:hidden" hint="Expected earnings from templates yet to pay">From starts</TableHead>
+            <TableHead numeric className="max-md:hidden" hint="Expected earnings from payers due again">Renewals</TableHead>
+            <TableHead numeric className="max-md:hidden" hint="First invoices on templates already earning">New payers</TableHead>
+            <TableHead numeric>Last 30d</TableHead>
+            <TableHead numeric>Next 30d</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {f.groups.map((g) => (
             <TableRow key={g.label}>
               <TableRowHead className="whitespace-nowrap">{g.label}</TableRowHead>
-              <TableCell numeric className="max-sm:hidden">{fmtNum(g.templates)}</TableCell>
-              <TableCell numeric>{fmtNum(g.unpaid)}</TableCell>
-              <TableCell numeric className="max-sm:hidden">{g.paid30 == null ? "—" : pct(g.paid30)}</TableCell>
-              <TableCell numeric className="max-sm:hidden">{g.medianDays == null ? "—" : `${g.medianDays}d`}</TableCell>
+              <TableCell numeric className="max-lg:hidden">{fmtNum(g.templates)}</TableCell>
+              <TableCell numeric className="max-sm:hidden">{fmtNum(g.unpaid)}</TableCell>
+              <TableCell numeric className="max-lg:hidden">{g.paid30 == null ? "—" : pct(g.paid30)}</TableCell>
+              <TableCell numeric className="max-lg:hidden">{g.medianDays == null ? "—" : `${g.medianDays}d`}</TableCell>
               <TableCell numeric>{g.expected.toFixed(1)}</TableCell>
-              <TableCell numeric>{fmtCents(g.cents)}</TableCell>
+              <TableCell numeric className="max-sm:hidden">{estimate(g.cents)}</TableCell>
+              <TableCell numeric className="max-md:hidden">{estimate(g.existing)}</TableCell>
+              <TableCell numeric className="max-md:hidden">{estimate(g.newPayers)}</TableCell>
+              <TableCell numeric>{fmtCents(g.previous)}</TableCell>
+              <TableCell numeric className="font-medium">{estimate(g.total)}</TableCell>
             </TableRow>
           ))}
         </TableBody>
       </Table>
+      <Disclosure label="How the forecast works">
+        <p>We use invoices matched to current templates. The last 30 days can differ from Earnings because invoices and snapshots arrive at different times.</p>
+        <p>For each group we compare dollars paid at the next billing date with dollars billed previously. A missed payment counts as zero. A larger renewal can offset a missed one.</p>
+        {([["First renewal", f.rates.first], ["Later renewals", f.rates.repeat], ["After a skip", f.rates.skip]] as const).map(([label, r]) => (
+          <p key={label}>
+            <strong className="font-medium text-foreground">{label}</strong> · {r.renewed} of {r.settled} paid.
+            {" "}{r.pooled ? "With fewer than 20 outcomes we use the combined renewal history." :
+              r.settled < 20 ? "With fewer than 20 outcomes we assume unchanged bills." :
+                <>For every dollar previously billed, we received <Fig>{fmtCents(r.dollars * 100)}</Fig>.</>}
+          </p>
+        ))}
+        <p>New payers on established templates follow the last 30 days’ pace. We estimate starts by age and service count. The {f.starters} templates that first earned in the last 30 days set the average value of a start. Only their new payers’ first invoices count.</p>
+        <p>Large invoices and changes in demand can move the result either way. The estimates are scenarios, and totals are rounded independently.</p>
+      </Disclosure>
     </div>
   );
 }

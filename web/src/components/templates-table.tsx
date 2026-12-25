@@ -4,13 +4,14 @@ import { useLocation } from "react-router";
 import { useUrlState } from "~/components/page";
 import { TemplateProjects } from "~/components/template-projects";
 import { Button } from "~/components/ui/button";
-import { VerdictGuide, verdictNote } from "~/components/verdict-guide";
+import { currentNote, SIGNAL_LABELS, VerdictGuide, verdictNote } from "~/components/verdict-guide";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableMeter, TableRow, TableRowHead, TableSortHead } from "~/components/ui/table";
 import { DAY, daysToPay, HEALTH_FLOOR } from "~/lib/catalog";
 import { fmtCents, fmtDay, fmtDayTime, fmtLongDay, fmtNum, fmtUsd, shortNames } from "~/lib/format";
 import { SCORE_WINDOW_DAYS, SCORED_DEPLOYS } from "~/lib/health";
 import { cn } from "~/lib/utils";
 import {
+  CURRENT_STATES,
   type Kind,
   KINDS,
   type Origin,
@@ -35,6 +36,7 @@ type Row = TimelineTemplate & {
 const FILTERS = {
   all: { label: "All", test: () => true },
   earning: { label: "Earning", test: (r: Row) => (r.earned30d ?? 0) > 0 },
+  late: { label: "Paid later", test: (r: Row) => r.verdict?.p1 === false && (r.verdict.current?.earnedCents ?? 0) > 0 },
   idle: {
     label: "Running, not earning",
     // Two weeks in: younger ones mostly haven't had time to pay.
@@ -52,6 +54,7 @@ type Filter = keyof typeof FILTERS;
 
 type SortKey =
   | "name"
+  | "current"
   | "verdict"
   | "newProjects"
   | "projects"
@@ -67,6 +70,7 @@ type SortKey =
   | "lastPaidAt";
 const SORT_KEYS: SortKey[] = [
   "name",
+  "current",
   "verdict",
   "newProjects",
   "projects",
@@ -90,11 +94,13 @@ const sortValue = (r: Row, key: SortKey): string | number | null =>
       ? r.verdict
         ? VERDICT_STATES.indexOf(r.verdict.state)
         : null
-      : r[key];
+      : key === "current"
+        ? r.verdict?.current ? CURRENT_STATES.indexOf(r.verdict.current.state) : null
+        : r[key];
 
 /** Text keys read best A to Z, and the verdict best from keep down; the rest
  * open biggest first. */
-const ASCENDING_FIRST: SortKey[] = ["name", "verdict"];
+const ASCENDING_FIRST: SortKey[] = ["name", "current", "verdict"];
 
 function compare(a: Row, b: Row, key: SortKey): number {
   const x = sortValue(a, key);
@@ -224,6 +230,9 @@ export function TemplatesTable({
       </div>
 
       <VerdictGuide verdicts={verdicts} />
+      {filter === "late" && (
+        <p className="text-sm text-muted-foreground">These templates were unpaid at day 21 and earned in the last 30 days. Changing the range keeps this group together.</p>
+      )}
 
       <Table rows={rows.length} limit={50}>
         <TableHeader>
@@ -231,10 +240,11 @@ export function TemplatesTable({
               break: the table then fits a Full HD screen scaled to 125%. */}
           <TableRow className="[&_th]:align-bottom">
               {header("name", "Template", undefined, false)}
+              {header("current", "Now", "Recent earnings, payers and use over 30 days, regardless of the selected range. Open a row for the figures.", false)}
               {header(
                 "verdict",
-                "Verdict",
-                "An early read, taken once at 21 days old: does it already show the template will earn? “What Verdict means” above the table spells out each state; point at one for that template's reading",
+                "Day 21",
+                "Early signal from the first three weeks. Open a row for the reading and the evidence behind it.",
                 false,
               )}
               {header(
@@ -308,13 +318,13 @@ function Verdict({ v, all }: { v: TemplateVerdict | undefined; all: VerdictsResp
         v.state === "keep" ? "font-medium" : v.state === "watch" ? "" : "text-xs text-muted-foreground",
       )}
     >
-      {v.state}
+      {SIGNAL_LABELS[v.state]}
     </span>
   );
 }
 
 type Scale = { dates: string[]; maxNew: number; maxEarned: number };
-const COLUMNS = 15;
+const COLUMNS = 16;
 
 function TemplateRow({
   r,
@@ -337,10 +347,11 @@ function TemplateRow({
   const panelId = `template-projects-${r.templateId}`;
   const muted = "text-muted-foreground";
   const p = r.payers;
+  const current = r.verdict?.current;
   return (
     <>
       <TableRow id={`t-${r.templateId}`} data-open={open || undefined} rule={open ? "none" : "bottom"} className={cn(open && "bg-muted/40")}>
-        <TableRowHead className="max-w-72 2xl:max-w-80">
+        <TableRowHead className="max-w-48 sm:max-w-72 2xl:max-w-80">
           <div className="flex items-start gap-1">
             {/* The name links to Railway, so expanding gets its own control. */}
             <button
@@ -384,6 +395,9 @@ function TemplateRow({
             </div>
           </div>
         </TableRowHead>
+        <TableCell className={cn("whitespace-nowrap", (!current || current.state === "monitoring") && muted)} title={current ? currentNote(current) : undefined}>
+          {current ? current.state[0].toUpperCase() + current.state.slice(1) : "—"}
+        </TableCell>
         <TableCell>
           <Verdict v={r.verdict} all={verdicts} />
         </TableCell>
@@ -430,6 +444,12 @@ function TemplateRow({
               while the wide table is scrolled sideways. */}
           <TableCell colSpan={COLUMNS} className="p-0">
             <div className="sticky left-0 w-[calc(100vw-4rem)] max-w-[86rem] space-y-3 px-5 pt-2 pb-6">
+              {r.verdict && (
+                <div className="max-w-[80ch] space-y-1 text-sm">
+                  {current && <p><strong className="font-medium">Now · </strong>{currentNote(current)}</p>}
+                  <p><strong className="font-medium">Day 21 · </strong>{verdictNote(r.verdict, verdicts)}</p>
+                </div>
+              )}
               <Facts r={r} />
               <TemplateProjects templateId={r.templateId} fixedOn={r.fixedOn || undefined} fixedAt={r.fixedAt ?? undefined} />
             </div>

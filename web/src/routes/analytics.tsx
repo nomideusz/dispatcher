@@ -87,11 +87,11 @@ export default function Money() {
             <Section
               id="forecast"
               title="Forecast"
-              text="Kickback the next 30 days should bring: payers due again, new payers on templates that already pay, and templates yet to pay, by size. A rough guide built from the last 30 days, so the range above doesn't change it."
+              text="Estimated kickback for the next 30 days, based on past renewals and recent first payments. The range above doesn’t change it."
             >
               <Card>
                 <CardContent>
-                  <Forecast data={data} payers={payouts.data.payers} />
+                  <Forecast data={data} history={payouts.data} />
                 </CardContent>
               </Card>
             </Section>

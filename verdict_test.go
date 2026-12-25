@@ -53,7 +53,7 @@ func TestVerdictReadingsAndStates(t *testing.T) {
 		{"live before tracking began", old, 30, pass, vT0, "pre-tracking", R},
 		{"no checkpoint yet", subject("a", map[float64]float64{R: 1}), 30, nil, tracked, "no signal", R},
 		{"P1 failed at the checkpoint", subject("a", map[float64]float64{R: 1}), 30, &verdictBacktest{P1: predictorResult{Result: "fail"}}, tracked, "no signal", R},
-		{"heavy and used", heavy, 30, &verdictBacktest{P2: predictorResult{Result: "pass"}}, tracked, "watch", R},
+		{"legacy P2 alone cannot qualify an unpaid template", heavy, 30, &verdictBacktest{P2: predictorResult{Result: "pass"}}, tracked, "no signal", R},
 	} {
 		got := verdictStates([]verdictSubject{c.s}, c.tracked, at(c.now), c.checkpoint)[0]
 		if got.State != c.want {
@@ -141,7 +141,12 @@ func verdictDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&TemplateSnapshot{}, &TemplateOrigin{}, &VerdictCheckpoint{}, &Payout{}); err != nil {
+	conn, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	if err := db.AutoMigrate(&TemplateSnapshot{}, &TemplateOrigin{}, &VerdictCheckpoint{}, &SignalCheckpoint{}, &Payout{}); err != nil {
 		t.Fatal(err)
 	}
 	return db

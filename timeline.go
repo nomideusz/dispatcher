@@ -143,6 +143,34 @@ type timelineResponse struct {
 
 const timelineGapThreshold = 24 * time.Hour
 
+func loadTimelineEvents(ctx context.Context, db *gorm.DB) ([]timelineEvent, error) {
+	// Money rises read every snapshot, the backfilled ones included;
+	// project and deployment rises only published ones, whose counts are real.
+	events := []timelineEvent{}
+	err := db.WithContext(ctx).Raw(`
+		WITH money AS (
+			SELECT template_id, sampled_at, LAG(sampled_at) OVER w AS previous_at,
+			       CAST(ROUND((total_payout - LAG(total_payout) OVER w) * 100) AS BIGINT) AS earned_cents
+			FROM template_snapshots
+			WINDOW w AS (PARTITION BY template_id ORDER BY sampled_at)
+		), usage AS (
+			SELECT template_id, sampled_at, LAG(sampled_at) OVER w AS previous_at,
+			       projects - LAG(projects) OVER w AS new_projects,
+			       total_deployments - LAG(total_deployments IGNORE NULLS) OVER w AS new_deployments
+			FROM template_snapshots WHERE status = 'PUBLISHED'
+			WINDOW w AS (PARTITION BY template_id ORDER BY sampled_at)
+		)
+		SELECT template_id, sampled_at, previous_at, earned_cents, 0 AS new_projects, 0 AS new_deployments, false AS ledger
+		FROM money WHERE earned_cents > 0
+		UNION ALL
+		SELECT template_id, sampled_at, previous_at, 0, GREATEST(0, new_projects), GREATEST(0, new_deployments), false
+		FROM usage WHERE new_projects > 0 OR new_deployments > 0
+		UNION ALL
+		SELECT template_id, created_at, created_at, amount_cents, 0, 0, true
+		FROM payouts WHERE kind = 'credits'`).Scan(&events).Error
+	return events, err
+}
+
 // handleTimeline serves the daily workspace timeline and per-template
 // activity for ?days=N (default 30). Responds null until the first snapshot.
 func handleTimeline(db *gorm.DB) http.HandlerFunc {
@@ -195,30 +223,7 @@ func handleTimeline(db *gorm.DB) http.HandlerFunc {
 			return
 		}
 
-		// Money rises read every snapshot, the backfilled ones included;
-		// project and deployment rises only published ones, whose counts are real.
-		events := []timelineEvent{}
-		err = db.WithContext(ctx).Raw(`
-			WITH money AS (
-				SELECT template_id, sampled_at, LAG(sampled_at) OVER w AS previous_at,
-				       CAST(ROUND((total_payout - LAG(total_payout) OVER w) * 100) AS BIGINT) AS earned_cents
-				FROM template_snapshots
-				WINDOW w AS (PARTITION BY template_id ORDER BY sampled_at)
-			), usage AS (
-				SELECT template_id, sampled_at, LAG(sampled_at) OVER w AS previous_at,
-				       projects - LAG(projects) OVER w AS new_projects,
-				       total_deployments - LAG(total_deployments IGNORE NULLS) OVER w AS new_deployments
-				FROM template_snapshots WHERE status = 'PUBLISHED'
-				WINDOW w AS (PARTITION BY template_id ORDER BY sampled_at)
-			)
-			SELECT template_id, sampled_at, previous_at, earned_cents, 0 AS new_projects, 0 AS new_deployments, false AS ledger
-			FROM money WHERE earned_cents > 0
-			UNION ALL
-			SELECT template_id, sampled_at, previous_at, 0, GREATEST(0, new_projects), GREATEST(0, new_deployments), false
-			FROM usage WHERE new_projects > 0 OR new_deployments > 0
-			UNION ALL
-			SELECT template_id, created_at, created_at, amount_cents, 0, 0, true
-			FROM payouts WHERE kind = 'credits'`).Scan(&events).Error
+		events, err := loadTimelineEvents(ctx, db)
 		if err != nil {
 			fail(err)
 			return

@@ -647,6 +647,32 @@ Written down before the result, because the judging change above was made knowin
 - P2: not enough data (true for 1, 0 rose; false for 29, 5 rose).
 - Gate: T4 (Verdict column) is unblocked. The live provisional day-45 figures at 10:31 UTC (n = 37, P1 true 3 of 5, false 4 of 32) don't change the stored row.
 
+### Day 90 and the next validation group (2026-12-25)
+
+The hourly run stored day 90 on 2026-12-24 at 07:07 UTC. Of 28 scored templates, 14 added at least $1. P1 passed with 5 of 5 early payers against 9 of 23 others. P2 had only one qualifying template. Both original checkpoints remain in `verdict_checkpoints`.
+
+**Day 21** is the launch reading. Keep the existing API names for compatibility. The table calls `keep` “Paid early” and `watch` “Promising”. Use the first recorded service count between days 21 and 22 so later edits cannot change the signal. Missing readings stay unknown. A launch without an early signal can earn later.
+
+**Prospective tests** use the first 250 launches first seen published from 2026-12-26 00:00 UTC, ordered by first published snapshot then template ID. The fixed group includes removals and missing data. At each horizon (45 and 90), the hourly run stores a separate `signal_checkpoints` row once the final launch's reading window closes, even if a rule has too little data. Reads never judge. The latest stored signal test controls “Promising”. The original P1 checkpoint continues to govern “Paid early”.
+
+Test each rule among templates unpaid at day 21 with valid readings at both ends. Exclude missing evidence only for the affected rule.
+
+- Usage requires two or more services and at least two active projects at day 21.
+- Deployment frequency requires increases on two or more of the first 14 UTC dates including launch. Require real counters within a day of launch and on the last date, with no gaps over 24 hours. Count a burst once. Redeploys and our own activity are included.
+
+Keep the existing outcome and pass criteria for each test. At least 20 eligible templates, 4 adding $1 or more, and 5 on each side are required. At least half the flagged group must add $1 or more after day 21, at least twice the rate of the rest. The two signals can overlap. A passing rule applies to matching unpaid templates, including older ones. A failed or inconclusive rule cannot activate “Promising”.
+
+**Now** is descriptive. Compare Money's last 30 UTC dates against the preceding 30 through the same time of day. Count payers using the existing billing-cycle estimates. Use the first matching rule.
+
+1. Idle after 45 days with no recent earnings, active projects or running services.
+2. Stalled if payments stopped or earnings fell by at least half and at least $1.
+3. Growing with earnings in both periods and either an increase of at least $1 or more payers.
+4. Proven with earnings in both periods and a returning payer.
+5. Emerging with earnings after a quiet period or with current use and at least two new projects before the first payment.
+6. Monitoring in all other cases.
+
+The page range and health score have no effect on either column. “Paid later” filters to currently published templates that were unpaid at the day-21 reading and earned in the last 30 days. No state triggers retirement or disqualifies an original.
+
 ### Completion summary
 - Step 0: Scope Challenge — scope accepted as-is
 - Reality rows: 7/7 applicable rows emitted, 1 unverified premise

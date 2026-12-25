@@ -184,6 +184,8 @@ type payerChain struct {
 	Invoices     int        `json:"invoices"`
 	TotalCents   int64      `json:"totalCents"`
 	LastCents    int64      `json:"lastCents"`
+	// Completed invoices, oldest first. Skipped cycles have no entry.
+	InvoiceCents []int64 `json:"invoiceCents"`
 	// Gaps lists the skipped cycles the payer came back from, each as how
 	// many invoices were paid before it.
 	Gaps []int `json:"gaps"`
@@ -259,28 +261,29 @@ type payoutHistoryResponse struct {
 	Payers []payerChain `json:"payers"`
 }
 
-// handlePayoutHistory serves the payout dashboard straight from DuckDB.
-// Railway is still the source of truth, but its history is a paginated
-// connection with no aggregate resolver, so it is mirrored by the collector
-// (see syncPayouts) and read locally. ?days=N bounds the chart window.
+func loadPayoutRows(ctx context.Context, db *gorm.DB) ([]Payout, error) {
+	payouts := []Payout{}
+	err := db.WithContext(ctx).Raw(`
+		SELECT id, created_at, amount_cents, status, kind, destination, template_id, template_name
+		FROM payouts
+		ORDER BY created_at DESC`).Scan(&payouts).Error
+	if err != nil {
+		return nil, err
+	}
+	accruals, err := loadAccruals(ctx, db)
+	return append(payouts, accruals...), err
+}
+
+// handlePayoutHistory reads the mirrored Railway history from DuckDB.
+// ?days=N bounds the chart window.
 func handlePayoutHistory(db *gorm.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		days := windowDays(r, db, time.Now())
-		payouts := []Payout{}
-		err := db.WithContext(r.Context()).Raw(`
-			SELECT id, created_at, amount_cents, status, kind, destination, template_id, template_name
-			FROM payouts
-			ORDER BY created_at DESC`).Scan(&payouts).Error
+		payouts, err := loadPayoutRows(r.Context(), db)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
-		accruals, err := loadAccruals(r.Context(), db)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
-		}
-		payouts = append(payouts, accruals...)
 		lifetime := []templateLifetime{}
 		err = db.WithContext(r.Context()).Raw(`
 			SELECT template_id, name, total_payout
@@ -672,12 +675,13 @@ func chainPayers(templateID, name string, invs []invoice, now time.Time) []payer
 			}
 		}
 		if best == nil {
-			chains = append(chains, &payerChain{TemplateID: templateID, TemplateName: name, FirstAt: inv.Start, LastAt: inv.Start, Invoices: 1, TotalCents: inv.Cents, LastCents: inv.Cents, Gaps: []int{}, firstEarliest: inv.Earliest, lastEarliest: inv.Earliest})
+			chains = append(chains, &payerChain{TemplateID: templateID, TemplateName: name, FirstAt: inv.Start, LastAt: inv.Start, Invoices: 1, InvoiceCents: []int64{inv.Cents}, TotalCents: inv.Cents, LastCents: inv.Cents, Gaps: []int{}, firstEarliest: inv.Earliest, lastEarliest: inv.Earliest})
 			continue
 		}
 		if best.Invoices == 1 {
 			best.SecondAt = &inv.Start
 		}
+		best.InvoiceCents = append(best.InvoiceCents, inv.Cents)
 		best.LastAt, best.Invoices, best.TotalCents, best.LastCents, best.lastEarliest = inv.Start, best.Invoices+1, best.TotalCents+inv.Cents, inv.Cents, inv.Earliest
 	}
 	chains = joinSkipped(chains)
@@ -738,6 +742,7 @@ func joinSkipped(chains []*payerChain) []*payerChain {
 		if best.Invoices == 1 {
 			best.SecondAt = &c.FirstAt
 		}
+		best.InvoiceCents = append(best.InvoiceCents, c.InvoiceCents...)
 		best.Invoices += c.Invoices
 		best.TotalCents += c.TotalCents
 		best.LastAt, best.LastCents, best.lastEarliest = c.LastAt, c.LastCents, c.lastEarliest

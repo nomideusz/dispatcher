@@ -53,8 +53,9 @@ export default function Templates() {
         <Section
           id="catalog"
           title="Catalog"
-          text={`Every template with its numbers${data.window.days === 30 ? ", over the last 30 days" : `. New and Earned cover the last ${data.window.days} days; $/running the last 30`}. Point at or tap a column name for what it counts; open a row for its health, use and kickback over time.`}
+          text={`New and Earned cover the last ${data.window.days} days. Now always covers 30 days. Day 21 shows the early signal. Open a row for the figures behind both.`}
         >
+          {verdicts.isError && <p role="alert" className="text-sm text-(--viz-critical)">Couldn&apos;t load the current assessment or day-21 signal. Reload to try again.</p>}
           <TemplatesTable templates={data.templates} byTemplate={byTemplate} dates={data.points.map((p) => p.date)} trackedSince={data.trackedSince} verdicts={verdicts.data} />
         </Section>
       )}

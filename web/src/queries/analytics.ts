@@ -263,7 +263,32 @@ export interface VerdictBacktest {
   p2: PredictorResult;
 }
 
+export const CURRENT_STATES = ["proven", "growing", "emerging", "stalled", "idle", "monitoring"] as const;
+export interface Assessment {
+  state: (typeof CURRENT_STATES)[number];
+  earnedCents: number;
+  previousCents: number;
+  payers: number;
+  priorPayers: number;
+  returning: number;
+  newProjects: number;
+  active: boolean;
+}
+
+export interface SignalTest {
+  horizon: number;
+  since: string;
+  target: number;
+  mature: number;
+  judgedAt: string | null;
+  usage: PredictorResult;
+  deployment: PredictorResult;
+}
+
 export interface TemplateVerdict {
+  current: Assessment | null;
+  deploymentDays: number | null;
+  services: number;
   templateId: string;
   state: VerdictState;
   /** The real snapshot closest to the read day; null before it or in a gap. */
@@ -274,6 +299,7 @@ export interface TemplateVerdict {
 }
 
 export interface VerdictsResponse {
+  validation: SignalTest[];
   trackedSince: string;
   minOutcomeRise: number;
   /** The latest stored checkpoint, judged once by the hourly run. */

@@ -113,6 +113,8 @@ export interface PayerChain {
   gaps: number[];
   totalCents: number;
   lastCents: number;
+  /** Oldest first, without entries for missed cycles. */
+  invoiceCents: number[];
   status: "new" | "returning" | "skipped" | "lapsed";
 }
 

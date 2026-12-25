@@ -6,14 +6,10 @@ import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableMeter, TableRow, TableRowHead, TableSortHead } from "~/components/ui/table";
 import { fmtAgo, fmtNum } from "~/lib/format";
+import { inView, type View } from "~/lib/search-views";
 import { cn } from "~/lib/utils";
 import { type PositionShare, type SearchKeyword, searchQuery, useAddKeyword, useRemoveKeyword } from "~/queries/search";
 
-/** Databases, boilerplates and queues top the demand and are not apps we
- * build; same set as Candidates. */
-const PLUMBING = new Set(["Storage", "Starters", "Queues"]);
-
-type View = "names" | "added" | "gaps" | "all";
 type SortKey = "query" | "best" | "move" | "demand" | "worth" | "first";
 type Value = (k: SearchKeyword, key: SortKey) => string | number | null;
 
@@ -51,15 +47,6 @@ function compare(a: SearchKeyword, b: SearchKeyword, key: SortKey, desc: boolean
   return desc ? -c : c;
 }
 
-const inView = (k: SearchKeyword, v: View, hidePlumbing: boolean) => {
-  if (v === "names") return k.source === "ours";
-  if (v === "added") return k.source === "manual";
-  if (hidePlumbing && PLUMBING.has(k.category)) return false;
-  // A gap: people deploy what this finds, and we aren't in the top three.
-  if (v === "gaps") return k.demand > 0 && (k.best == null || k.best > 3);
-  return true;
-};
-
 /** Where our templates land in Railway's marketplace search, which
  * keywords carry demand we don't reach, and how much a position is worth. */
 export function MarketSearch() {
@@ -67,6 +54,7 @@ export function MarketSearch() {
   const [view, setView] = useState<View>("names");
   const [needle, setNeedle] = useState("");
   const [hidePlumbing, setHidePlumbing] = useState(true);
+  const [withNames, setWithNames] = useState(true);
   const [open, setOpen] = useState<string | null>(null);
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "worth", desc: true });
   const add = useAddKeyword();
@@ -90,15 +78,16 @@ export function MarketSearch() {
   const worth = worthOf(q.data.curve);
   const value: Value = (k, key) =>
     key === "worth" ? worth(k) : key === "move" ? moveOf(k) : key === "first" ? (k.top[0]?.recent ?? null) : k[key];
+  const shows = (k: SearchKeyword, v: View) => inView(k, v, { hidePlumbing, withNames });
   const own = all.filter((k) => k.source === "ours");
   const n = needle.trim().toLowerCase().replace(/\s+/g, " ");
   const rows = all
-    .filter((k) => inView(k, view, hidePlumbing) && (!n || k.query.includes(n)))
+    .filter((k) => shows(k, view) && (!n || k.query.includes(n)))
     .sort((a, b) => compare(a, b, sort.key, sort.desc, value) || b.demand - a.demand);
   const maxDemand = Math.max(1, ...rows.map((k) => k.demand));
-  const count = (v: View) => all.filter((k) => inView(k, v, hidePlumbing)).length;
+  const count = (v: View) => all.filter((k) => shows(k, v)).length;
   // The tabs split what used to sit together, so a miss here may be a hit next door.
-  const elsewhere = n.length > 0 && view !== "all" && all.some((k) => inView(k, "all", hidePlumbing) && k.query.includes(n));
+  const elsewhere = n.length > 0 && view !== "all" && all.some((k) => shows(k, "all") && k.query.includes(n));
   // A rank or a name reads best from the top; counts from the biggest.
   const header = (key: SortKey, label: string, hint?: string, numeric = true, className?: string) => {
     const on = sort.key === key;
@@ -140,10 +129,11 @@ export function MarketSearch() {
         text={`Railway's top 20 for each keyword, read ${fmtAgo(q.data.sampledAt, new Date().toISOString())} ago. Open a keyword for its results; point at a column name for what it counts.`}
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div role="group" aria-label="Keywords view" className="flex gap-1">
+          <div role="group" aria-label="Keywords view" className="flex flex-wrap gap-1">
             {(
               [
                 ["names", "Template names"],
+                ["words", "One word"],
                 ["added", "Added by hand"],
                 ["gaps", "Gaps"],
                 ["all", "All"],
@@ -156,7 +146,13 @@ export function MarketSearch() {
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
-            {(view === "gaps" || view === "all") && (
+            {view === "words" && (
+              <label className="flex items-center gap-1.5">
+                <input type="checkbox" checked={withNames} onChange={(e) => setWithNames(e.target.checked)} />
+                Include exact template names
+              </label>
+            )}
+            {(view === "words" || view === "gaps" || view === "all") && (
               <label className="flex items-center gap-1.5">
                 <input type="checkbox" checked={hidePlumbing} onChange={(e) => setHidePlumbing(e.target.checked)} />
                 Hide databases and starters

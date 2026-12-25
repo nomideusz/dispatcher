@@ -91,6 +91,19 @@ func brandAfterBar(name string) string {
 	return strings.TrimSpace(head)
 }
 
+// publishedTemplate is what a template of ours is called.
+type publishedTemplate struct{ Name, Code string }
+
+func publishedTemplates(ctx context.Context, db *gorm.DB) ([]publishedTemplate, error) {
+	var ours []publishedTemplate
+	err := db.WithContext(ctx).Raw(`SELECT name, code FROM template_snapshots
+		WHERE sampled_at = (SELECT MAX(sampled_at) FROM template_snapshots) AND status = 'PUBLISHED'`).Scan(&ours).Error
+	return ours, err
+}
+
+// nameKeyword is the keyword a template's own name is searched as.
+func nameKeyword(name string) string { return normalizeKeyword(marketKey(name)) }
+
 // searchKeywords lists what to search, each with the first source that
 // asked for it: our templates (name, code, brand), then manual, then the
 // market's apps with the most recent projects that aren't skipped. A
@@ -103,13 +116,12 @@ func searchKeywords(ctx context.Context, db *gorm.DB) (map[string]string, error)
 			out[q] = source
 		}
 	}
-	var ours []struct{ Name, Code string }
-	if err := db.WithContext(ctx).Raw(`SELECT name, code FROM template_snapshots
-		WHERE sampled_at = (SELECT MAX(sampled_at) FROM template_snapshots) AND status = 'PUBLISHED'`).Scan(&ours).Error; err != nil {
+	ours, err := publishedTemplates(ctx, db)
+	if err != nil {
 		return nil, err
 	}
 	for _, t := range ours {
-		add(marketKey(t.Name), "ours")
+		add(nameKeyword(t.Name), "ours")
 		add(strings.ReplaceAll(t.Code, "-", " "), "ours")
 		add(brandAfterBar(t.Name), "ours")
 	}
@@ -220,6 +232,9 @@ type searchResult struct {
 type searchKeywordRow struct {
 	Query  string `json:"query"`
 	Source string `json:"source"`
+	// Exact says the keyword is the name of a template of ours, not a word
+	// from its link or brand.
+	Exact bool `json:"exact"`
 	// Category is Railway's category of the first result.
 	Category string `json:"category"`
 	// Demand is the recent projects of every template the search returns:
@@ -250,8 +265,9 @@ type searchResponse struct {
 }
 
 // buildSearch folds one run of ranks into a row per keyword, with our
-// best position against prev (an earlier run, possibly empty).
-func buildSearch(latest, prev []SearchRank, market []MarketTemplate, ours map[string]bool) ([]searchKeywordRow, []positionShare) {
+// best position against prev (an earlier run, possibly empty). names holds
+// our templates' own names as keywords.
+func buildSearch(latest, prev []SearchRank, market []MarketTemplate, ours, names map[string]bool) ([]searchKeywordRow, []positionShare) {
 	byID := make(map[string]MarketTemplate, len(market))
 	for _, t := range market {
 		byID[t.ID] = t
@@ -271,7 +287,7 @@ func buildSearch(latest, prev []SearchRank, market []MarketTemplate, ours map[st
 		k := by[r.Query]
 		if k == nil {
 			pb, seen := prevBest[r.Query]
-			k = &searchKeywordRow{Query: r.Query, Source: r.Source, PrevBest: pb, Searched: seen, Top: []searchResult{}}
+			k = &searchKeywordRow{Query: r.Query, Source: r.Source, Exact: names[r.Query], PrevBest: pb, Searched: seen, Top: []searchResult{}}
 			by[r.Query] = k
 			order = append(order, r.Query)
 		}
@@ -366,11 +382,20 @@ func handleSearch(db *gorm.DB) http.HandlerFunc {
 		for _, id := range ids {
 			ours[id] = true
 		}
+		published, err := publishedTemplates(ctx, db)
+		if err != nil {
+			fail(err)
+			return
+		}
+		names := make(map[string]bool, len(published))
+		for _, t := range published {
+			names[nameKeyword(t.Name)] = true
+		}
 		resp.SampledAt = &latestAt.Time
 		if prevAt.Valid {
 			resp.PrevAt = &prevAt.Time
 		}
-		resp.Keywords, resp.Curve = buildSearch(latest, prev, market, ours)
+		resp.Keywords, resp.Curve = buildSearch(latest, prev, market, ours, names)
 		writeJSON(w, http.StatusOK, resp)
 	}
 }

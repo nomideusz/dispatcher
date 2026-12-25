@@ -29,7 +29,7 @@ func TestBuildSearch(t *testing.T) {
 		{Query: "crm", Position: 5, TemplateID: "o"},
 		{Query: "ghost", Position: 1, TemplateID: "b"},
 	}
-	rows, curve := buildSearch(latest, prev, market, ours)
+	rows, curve := buildSearch(latest, prev, market, ours, map[string]bool{nameKeyword("CRM | Customers in One Place"): true})
 
 	if len(rows) != 3 || rows[0].Query != "crm" || rows[1].Query != "ghost" || rows[2].Query != "nothing" {
 		t.Fatalf("rows not ordered by demand: %+v", rows)
@@ -40,6 +40,9 @@ func TestBuildSearch(t *testing.T) {
 	}
 	if crm.Top[0].TemplateID != "a" || !crm.Top[1].Ours || crm.Top[0].Creator != "x" || crm.Category != "CRM" {
 		t.Errorf("crm top not sorted or annotated: %+v", crm.Top)
+	}
+	if !crm.Exact || rows[1].Exact {
+		t.Errorf("only crm is a template's name: crm %v, ghost %v", crm.Exact, rows[1].Exact)
 	}
 	ghost := rows[1]
 	if ghost.Best != nil || ghost.PrevBest != nil || !ghost.Searched {

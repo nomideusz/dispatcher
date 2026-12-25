@@ -20,6 +20,8 @@ export interface SearchKeyword {
   query: string;
   /** Who asked for it: added by hand, one of our templates, or a top market app. */
   source: "manual" | "ours" | "market";
+  /** The keyword is the name of one of our templates, not a word from its link or brand. */
+  exact: boolean;
   /** Railway's category of the first result. */
   category: string;
   /** Recent projects (made in the last 90 days) of every template the search returns. */

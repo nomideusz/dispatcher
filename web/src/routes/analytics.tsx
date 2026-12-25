@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { Delta } from "~/components/delta";
-import { RangeToggle, useRangeDays } from "~/components/range-toggle";
+import { MONEY_RANGE_DAYS, RangeToggle, useRangeDays } from "~/components/range-toggle";
 import { Earnings } from "~/components/earnings";
 import { DOCKET, DocketCell, Fig, PageHeader, Section, useHashFollow } from "~/components/page";
 import { behindTemplateCount } from "~/components/upgrade-queue";
@@ -38,7 +38,7 @@ export function meta({}: Route.MetaArgs) {
 }
 
 export default function Money() {
-  const [days, setDays] = useRangeDays();
+  const [days, setDays] = useRangeDays(MONEY_RANGE_DAYS);
   const timeline = useQuery(timelineQuery(days));
   const payouts = useQuery(payoutHistoryQuery(days));
   const data = timeline.data;
@@ -55,7 +55,7 @@ export default function Money() {
             : "Earnings, payouts, what needs you and what is next"
         }
       >
-        {data && <RangeToggle value={days} onChange={setDays} />}
+        {data && <RangeToggle value={days} onChange={setDays} options={MONEY_RANGE_DAYS} />}
       </PageHeader>
 
       {timeline.isPending && <DashboardSkeleton />}

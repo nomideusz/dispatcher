@@ -21,10 +21,12 @@ export const inUse = (t: TimelineTemplate) => t.running ?? 0;
 export const usedNow = (t: TimelineTemplate) => (t.running ?? 0) > 0 || t.activeProjects > 0;
 /** Not in use and nothing earned in 30 days. */
 export const idleNow = (t: TimelineTemplate) => earned30(t) === 0 && !usedNow(t);
-/** Old enough to judge, idle now, and never paid: a template that paid once
- * was taken up, then dropped, which is stoppedPaying. */
-export const notTakenUp = (t: TimelineTemplate, now: number) =>
+/** Never paid and idle now. Project history distinguishes listings nobody
+ * tried from ones whose users have since left. */
+export const idleUnpaid = (t: TimelineTemplate, now: number) =>
   idleNow(t) && !t.firstPaidAt && ageDays(t, now) >= FAIR_CHANCE_DAYS;
+export const notTakenUp = (t: TimelineTemplate, now: number) => idleUnpaid(t, now) && t.projects === 0;
+export const triedThenIdle = (t: TimelineTemplate, now: number) => idleUnpaid(t, now) && t.projects > 0;
 /** Paid at some point, but idle now. */
 export const stoppedPaying = (t: TimelineTemplate) => idleNow(t) && !!t.firstPaidAt;
 

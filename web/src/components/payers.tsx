@@ -3,9 +3,10 @@ import { cursor, Key, Tip, tick } from "~/components/chart-kit";
 import { Disclosure, DOCKET, DocketCell, Fig, Section } from "~/components/page";
 import { ChartContainer } from "~/components/ui/chart";
 import { payerStats } from "~/lib/catalog";
-import { fmtNum, fmtUsd } from "~/lib/format";
+import { invoiceRevenue } from "~/lib/patterns";
+import { fmtCents, fmtNum, fmtUsd } from "~/lib/format";
 import { cn } from "~/lib/utils";
-import type { PayerChain } from "~/queries/payouts";
+import type { PayerChain, PayoutTemplateTotal } from "~/queries/payouts";
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 /** A first-invoice month gets its own bar from this many payers; the
@@ -51,7 +52,8 @@ function payerCohorts(payers: PayerChain[]) {
 
 /** Do payers stay: how often an invoice is followed by the next, and what
  * one is worth. Each cut's own rate is in What pays. */
-export function Payers({ payers }: { payers: PayerChain[] }) {
+export function Payers({ payers, totals }: { payers: PayerChain[]; totals: PayoutTemplateTotal[] }) {
+  const { first, repeat, unmatched } = invoiceRevenue(totals);
   const s = payerStats(payers);
   const last = payers
     .filter((p) => p.status === "new" || p.status === "returning")
@@ -89,6 +91,22 @@ export function Payers({ payers }: { payers: PayerChain[] }) {
           )}
         </DocketCell>
       </div>
+      <section className="space-y-2" aria-labelledby="invoice-revenue">
+        <h3 id="invoice-revenue" className="text-base font-semibold">Kickback by invoice, last 30 days</h3>
+        <div className={cn(DOCKET, "grid-cols-2")}>
+          <DocketCell small label="New payers" value={fmtCents(first)}>
+            First invoices
+          </DocketCell>
+          <DocketCell small label="Returning payers" value={fmtCents(repeat)}>
+            {first + repeat > 0 && <><Fig>{pct(repeat / (first + repeat))}</Fig> of matched kickback · </>}
+            Second and later invoices
+          </DocketCell>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Invoices are grouped by billing dates for each template. A payer can contribute to both amounts. Invoice dates can differ from when Money records the gain.
+          {unmatched > 0 && <> Another <Fig>{fmtCents(unmatched)}</Fig> could not be matched to a template and is excluded.</>}
+        </p>
+      </section>
       <PayerCohorts payers={payers} />
       <Disclosure label="How payers are counted">
         <p>

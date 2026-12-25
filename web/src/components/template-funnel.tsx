@@ -85,8 +85,8 @@ export function TemplateFunnel({
       </ol>
 
       <p className="border-t pt-3 text-xs text-muted-foreground">
-        <span className="font-medium text-foreground">{fmtUsd(earned)}</span> kickback in
-        the last 30 days, the Monthly kickback above: <span className="text-foreground">{earningRunning > 0 ? fmtUsd(earned / earningRunning) : "—"}</span>{" "}
+        <span className="font-medium text-foreground">{fmtUsd(earned)}</span> earned by current templates in
+        the last 30 days. That averages <span className="text-foreground">{earningRunning > 0 ? fmtUsd(earned / earningRunning) : "—"}</span>{" "}
         per running instance of an earning template
         {payers ? (
           <>

@@ -134,6 +134,8 @@ type payoutTemplateTotal struct {
 	Cents            int64 `json:"cents"`
 	Invoices         int   `json:"invoices"`
 	InvoicesPrevious int   `json:"invoicesPrevious"`
+	// First invoices only, counting just the service rows inside the window.
+	FirstInvoiceCents int64 `json:"firstInvoiceCents"`
 	// Payers is the invoice count over the trailing payerCycleDays,
 	// PayersPrevious over the cycle before that, and PayerCents what the
 	// trailing cycle's invoices added up to — so PayerCents/Payers is what one
@@ -214,8 +216,9 @@ const (
 
 // invoice is one deployer's batch of service rows for one template.
 type invoice struct {
-	Start time.Time
-	Cents int64
+	Start       time.Time
+	Cents       int64
+	WindowCents int64
 	// Earliest is the earliest the billing can have happened: Start for
 	// ledger rows, which carry the exact time, and for an accrual the
 	// snapshot before it less totalPayoutLag (Start is then the snapshot
@@ -434,6 +437,7 @@ func buildPayoutHistory(payouts []Payout, lifetime []templateLifetime, days int,
 		case !at.Before(windowStart):
 			t.Count++
 			t.Cents += p.AmountCents
+			invoices[key][len(invoices[key])-1].WindowCents += p.AmountCents
 			if isNew {
 				t.Invoices++
 			}
@@ -461,7 +465,11 @@ func buildPayoutHistory(payouts []Payout, lifetime []templateLifetime, days int,
 	}
 	for key, t := range byTemplate {
 		chains := chainPayers(key, t.TemplateName, invoices[key], now)
+		// Classify after joining skips. A payer who came back after a missed
+		// month contributes a repeat invoice, even if it starts a new run.
+		first := make(map[time.Time]bool, len(chains))
 		for _, c := range chains {
+			first[c.FirstAt] = true
 			switch c.Status {
 			case "new":
 				t.New++
@@ -473,6 +481,11 @@ func buildPayoutHistory(payouts []Payout, lifetime []templateLifetime, days int,
 				if !c.NextDueAt.Before(cycleStart) {
 					t.Lapsed++
 				}
+			}
+		}
+		for _, inv := range invoices[key] {
+			if first[inv.Start] {
+				t.FirstInvoiceCents += inv.WindowCents
 			}
 		}
 		resp.Payers = append(resp.Payers, chains...)

@@ -97,6 +97,10 @@ type timelineTemplate struct {
 	Earned30d        *float64   `json:"earned30d"`
 	LifetimeCents    int64      `json:"lifetimeCents"`
 
+	// Patterns compares publication batches against Money's prior 30 days,
+	// including only the elapsed part of the final day.
+	Previous30Cents int64 `json:"previous30Cents" gorm:"-"`
+
 	EarnedCents int64              `json:"earnedCents" gorm:"-"`
 	NewProjects int64              `json:"newProjects" gorm:"-"`
 	Activity    []timelineActivity `json:"activity" gorm:"-"`
@@ -127,6 +131,8 @@ type timelineGap struct {
 }
 
 type timelineResponse struct {
+	Previous30Cents int64 `json:"previous30Cents"`
+
 	SampledAt    time.Time          `json:"sampledAt"`
 	TrackedSince time.Time          `json:"trackedSince"`
 	Window       timelineWindow     `json:"window"`
@@ -289,6 +295,7 @@ func buildTimeline(days int, now, trackedSince time.Time, events []timelineEvent
 	// template's first cents can read $0 for a day), so Earned30d is
 	// whichever is larger.
 	monthAgo := now.Add(-30 * 24 * time.Hour)
+	previous30Start := timelineStart(monthAgo, 30)
 	own30 := map[*timelineTemplate]int64{}
 	perDay := map[string]*timelinePoint{}
 	perTemplateDay := map[string]map[string]*timelineActivity{}
@@ -310,6 +317,12 @@ func buildTimeline(days int, now, trackedSince time.Time, events []timelineEvent
 		}
 		if e.Ledger && !at.Before(trackedSince) {
 			continue
+		}
+		if !at.Before(previous30Start) && at.Before(monthAgo) {
+			resp.Previous30Cents += e.EarnedCents
+			if t != nil {
+				t.Previous30Cents += e.EarnedCents
+			}
 		}
 		if t != nil && at.After(monthAgo) {
 			own30[t] += e.EarnedCents

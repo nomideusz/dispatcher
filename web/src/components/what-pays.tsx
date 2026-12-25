@@ -17,7 +17,7 @@ export function WhatPays({ traits }: { traits: Trait[] }) {
     <Section
       id="pays"
       title="What pays"
-      text={`The catalog cut five ways, compared by the share of templates that have paid by day ${FAIR_CHANCE_DAYS}. Small groups swing: read the count beside each share.`}
+      text={`The share paid by day ${FAIR_CHANCE_DAYS} is an estimate. Younger templates contribute the days observed. The count below each estimate shows how many reached day ${FAIR_CHANCE_DAYS}.`}
     >
       <Table className="md:min-w-[56rem]">
         <TableHeader>
@@ -50,8 +50,11 @@ export function WhatPays({ traits }: { traits: Trait[] }) {
                   <TableCell numeric className="text-muted-foreground">{fmtNum(r.templates)}</TableCell>
                   <TableCell>
                     <div className="flex items-center gap-3">
-                      <span className="w-9 shrink-0 text-right font-medium tabular-nums">{r.paid == null ? "—" : pct(r.paid)}</span>
-                      <TableMeter value={(r.paid ?? 0) / most} className="w-auto min-w-8 flex-1" />
+                      <span className="shrink-0 text-right tabular-nums">
+                        <span className="font-medium">{r.paid == null ? "—" : pct(r.paid)}</span>
+                        <span className="block text-xs text-muted-foreground">{fmtNum(r.old)} at 45d</span>
+                      </span>
+                      <TableMeter value={(r.paid ?? 0) / most} className="hidden w-auto min-w-8 flex-1 sm:block" />
                     </div>
                   </TableCell>
                   <TableCell numeric className={wide}>{r.typical == null ? "—" : fmtUsd(r.typical)}</TableCell>

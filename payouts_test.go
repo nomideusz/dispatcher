@@ -138,10 +138,10 @@ func TestBuildPayoutHistoryBreaksTheWindowDownByTemplate(t *testing.T) {
 	got := buildPayoutHistory(payouts, lifetime, 30, now)
 	want := []payoutTemplateTotal{
 		// twenty's 40-days-ago and 10-days-ago invoices are exactly 30 days apart: one returning payer; the fresh one is new.
-		{TemplateID: "twenty", TemplateName: "Twenty CRM", Count: 5, Cents: 345, Invoices: 2, InvoicesPrevious: 1, Payers: 2, PayersPrevious: 1, PayerCents: 345, New: 1, Returning: 1, LifetimeCents: 5239},
-		{TemplateID: "owncast", TemplateName: "Owncast", Count: 1, Cents: 204, Invoices: 1, Payers: 1, PayerCents: 204, New: 1},
-		{TemplateID: "pending", TemplateName: "pending", Count: 1, Cents: 5, Invoices: 1, Payers: 1, PayerCents: 5, New: 1},
-		{TemplateID: unattributedTemplateID, TemplateName: unattributedTemplateID, Count: 1, Cents: 3, Invoices: 1, Payers: 1, PayerCents: 3, New: 1},
+		{TemplateID: "twenty", TemplateName: "Twenty CRM", Count: 5, Cents: 345, Invoices: 2, InvoicesPrevious: 1, Payers: 2, PayersPrevious: 1, PayerCents: 345, FirstInvoiceCents: 261, New: 1, Returning: 1, LifetimeCents: 5239},
+		{TemplateID: "owncast", TemplateName: "Owncast", Count: 1, Cents: 204, Invoices: 1, Payers: 1, PayerCents: 204, FirstInvoiceCents: 204, New: 1},
+		{TemplateID: "pending", TemplateName: "pending", Count: 1, Cents: 5, Invoices: 1, Payers: 1, PayerCents: 5, FirstInvoiceCents: 5, New: 1},
+		{TemplateID: unattributedTemplateID, TemplateName: unattributedTemplateID, Count: 1, Cents: 3, Invoices: 1, Payers: 1, PayerCents: 3, FirstInvoiceCents: 3, New: 1},
 		{TemplateID: "azuracast", TemplateName: "AzuraCast", LifetimeCents: 986},
 		// dify's only invoice fell due 10 days ago and nothing came: skipped, not yet lapsed.
 		{TemplateID: "dify", TemplateName: "Dify", InvoicesPrevious: 1, PayersPrevious: 1, Skipped: 1},
@@ -166,6 +166,21 @@ func TestBuildPayoutHistoryBreaksTheWindowDownByTemplate(t *testing.T) {
 	}
 	if twenty.Invoices != 1 || twenty.InvoicesPrevious != 1 || twenty.Payers != 2 || twenty.PayersPrevious != 1 || twenty.PayerCents != 345 {
 		t.Errorf("7-day twenty = %+v, want 1 invoice this week, 1 the week before, 2 payers over the cycle", twenty)
+	}
+}
+
+func TestFirstInvoiceCentsAtWindowBoundaryAndAfterSkip(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	start := timelineStart(now, 30)
+	credit := func(at time.Time, cents int64) Payout {
+		return Payout{TemplateID: "a", Kind: "credits", Status: "COMPLETED", CreatedAt: at, AmountCents: cents}
+	}
+	h := buildPayoutHistory([]Payout{
+		credit(start.Add(-time.Second), 50), credit(start, 10),
+		credit(now.AddDate(0, -2, 0), 60), credit(now, 70),
+	}, nil, 30, now)
+	if len(h.ByTemplate) != 1 || h.ByTemplate[0].FirstInvoiceCents != 10 || h.ByTemplate[0].Cents != 80 {
+		t.Fatalf("want 10 first and 70 repeat cents: %+v", h.ByTemplate)
 	}
 }
 
@@ -380,6 +395,11 @@ func TestAccrualsCountAsEarningsNotWithdrawals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	conn, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
 	if err := db.AutoMigrate(&TemplateSnapshot{}, &Payout{}); err != nil {
 		t.Fatal(err)
 	}
@@ -435,7 +455,7 @@ func TestAccrualsCountAsEarningsNotWithdrawals(t *testing.T) {
 	}
 	// The Sep 10 accrual's billing window (Sep 10 10:00–20:00) holds the
 	// 30-day due time of the Aug 11 credit: the same deployer.
-	want := payoutTemplateTotal{TemplateID: "twenty", TemplateName: "Twenty CRM", Count: 2, Cents: 574, Invoices: 2, InvoicesPrevious: 1, Payers: 2, PayersPrevious: 1, PayerCents: 574, New: 1, Returning: 1}
+	want := payoutTemplateTotal{TemplateID: "twenty", TemplateName: "Twenty CRM", Count: 2, Cents: 574, Invoices: 2, InvoicesPrevious: 1, Payers: 2, PayersPrevious: 1, PayerCents: 574, FirstInvoiceCents: 445, New: 1, Returning: 1}
 	if len(hist.ByTemplate) != 1 || hist.ByTemplate[0] != want {
 		t.Errorf("byTemplate = %+v, want %+v", hist.ByTemplate, want)
 	}

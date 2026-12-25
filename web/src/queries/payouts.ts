@@ -70,6 +70,8 @@ export interface PayoutTemplateTotal {
   cents: number;
   invoices: number;
   invoicesPrevious: number;
+  /** Service rows from first invoices within this range, in cents. */
+  firstInvoiceCents: number;
   /** Estimated paying deployers: invoices over the trailing 30-day billing
    * cycle regardless of the selected range, the cycle before it, and what the
    * trailing cycle's invoices added up to. */

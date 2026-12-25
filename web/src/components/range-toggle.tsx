@@ -2,15 +2,17 @@ import { useSearchParams } from "react-router";
 import { cn } from "~/lib/utils";
 
 /** 0 is all-time, back to the first published template. */
-export const RANGE_DAYS = [7, 30, 90, 0] as const;
-export type RangeDays = (typeof RANGE_DAYS)[number];
+const periods = [7, 30, 90] as const;
+export const RANGE_DAYS = [...periods, 0] as const;
+export const MONEY_RANGE_DAYS = [...periods, 180, 0] as const;
+export type RangeDays = (typeof MONEY_RANGE_DAYS)[number];
 
 /** The page's range, kept in the URL (?days=7, ?days=all) so a link or
  * reload keeps it; 30 days is the default and stays out of the URL. */
-export function useRangeDays(): [RangeDays, (days: RangeDays) => void] {
+export function useRangeDays(options: readonly RangeDays[] = RANGE_DAYS): [RangeDays, (days: RangeDays) => void] {
   const [params, setParams] = useSearchParams();
   const n = params.get("days");
-  const days = RANGE_DAYS.find((d) => rangeParam(d) === n) ?? 30;
+  const days = options.find((d) => rangeParam(d) === n) ?? 30;
   const setDays = (d: RangeDays) =>
     setParams(
       (p) => {
@@ -29,9 +31,11 @@ const rangeParam = (d: RangeDays) => (d === 0 ? "all" : String(d));
 export function RangeToggle({
   value,
   onChange,
+  options = RANGE_DAYS,
 }: {
   value: number;
   onChange: (days: RangeDays) => void;
+  options?: readonly RangeDays[];
 }) {
   return (
     <div
@@ -39,7 +43,7 @@ export function RangeToggle({
       aria-label="Time range"
       className="inline-flex border bg-muted p-0.5"
     >
-      {RANGE_DAYS.map((days) => (
+      {options.map((days) => (
         <button
           key={days}
           type="button"

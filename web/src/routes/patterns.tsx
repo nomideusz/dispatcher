@@ -2,18 +2,19 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { Findings } from "~/components/findings";
 import { PageHeader, Section, useHashFollow } from "~/components/page";
-import { buildStrategy, CatalogTiers, Cohorts, EarlyRead, NewProjectsByWeek, NotTakenUp, StrategyDocket, Trend } from "~/components/strategy";
+import { buildStrategy, CatalogTiers, Cohorts, EarlyRead, NewProjectsByWeek, IdleTemplates, LaunchEvidence, StrategyDocket, Trend } from "~/components/strategy";
 import { Payers } from "~/components/payers";
 import { TemplateFunnel } from "~/components/template-funnel";
 import { TemplateScatter } from "~/components/template-scatter";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Skeleton } from "~/components/ui/skeleton";
 import { WhatPays } from "~/components/what-pays";
+import { patternsTimeline } from "~/lib/patterns";
 import { fmtAgo } from "~/lib/format";
 import { traitsOf } from "~/lib/traits";
 import { timelineQuery, verdictsQuery } from "~/queries/analytics";
 import { candidatesQuery } from "~/queries/candidates";
-import { payoutHistoryQuery } from "~/queries/payouts";
+import { payoutHistoryQuery, PSEUDO_TEMPLATE_IDS } from "~/queries/payouts";
 import type { Route } from "./+types/patterns";
 
 export function meta({}: Route.MetaArgs) {
@@ -30,8 +31,11 @@ export default function Patterns() {
   const payouts = useQuery(payoutHistoryQuery(30));
   const candidates = useQuery(candidatesQuery);
   const verdicts = useQuery(verdictsQuery);
-  const data = timeline.data;
-  const payers = payouts.data?.payers;
+  const data = useMemo(() => timeline.data && patternsTimeline(timeline.data), [timeline.data]);
+  const payers = useMemo(
+    () => payouts.data?.payers.filter((p) => !PSEUDO_TEMPLATE_IDS.has(p.templateId)),
+    [payouts.data],
+  );
   // Without payouts the page still builds from the timeline; only the payer
   // figures and the two payer sections drop out.
   const noPayers = payouts.isError && !payers;
@@ -79,15 +83,16 @@ export default function Patterns() {
           <Section
             id="new"
             title="Do new templates pay?"
-            text="How each publishing month does at the same age, whether new projects fade after launch, and what day 21 says about day 45."
+            text="Compare earnings at the same age and see which early activity goes with a first payment."
           >
             <div className="grid gap-x-8 gap-y-8 xl:grid-cols-2">
               <Cohorts model={model} />
               <NewProjectsByWeek data={data} />
             </div>
+            <LaunchEvidence model={model} />
             <EarlyRead verdicts={verdicts.data} />
           </Section>
-          {payers && <Payers payers={payers} />}
+          {payers && payouts.data && <Payers payers={payers} totals={payouts.data.byTemplate} />}
           <Section
             id="reach"
             title="Use and pay"
@@ -114,7 +119,7 @@ export default function Patterns() {
                   <CardDescription>Railway&apos;s counts across all templates, widest first</CardDescription>
                 </CardHeader>
                 <CardContent className="flex-1">
-                  <TemplateFunnel templates={data.templates} payers={payouts.data?.byTemplate?.reduce((s, t) => s + t.payers, 0)} />
+                  <TemplateFunnel templates={data.templates} payers={payouts.data?.byTemplate.filter((t) => !PSEUDO_TEMPLATE_IDS.has(t.templateId)).reduce((s, t) => s + t.payers, 0)} />
                 </CardContent>
               </Card>
             </div>
@@ -126,7 +131,7 @@ export default function Patterns() {
           >
             <CatalogTiers data={data} />
             <div id="idle" className="scroll-mt-4 lg:scroll-mt-20">
-              <NotTakenUp data={data} />
+              <IdleTemplates data={data} />
             </div>
           </Section>
         </>

@@ -2,9 +2,9 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { Fig, Section } from "~/components/page";
 import { signedUsd, type StrategyModel } from "~/components/strategy";
-import { FAIR_CHANCE_DAYS, notTakenUp, payerStats } from "~/lib/catalog";
+import { FAIR_CHANCE_DAYS, notTakenUp, triedThenIdle, payerStats } from "~/lib/catalog";
 import { fmtNum } from "~/lib/format";
-import { apart, differ, kindLabel, type Trait, type TraitRow } from "~/lib/traits";
+import { apart, differ, type Trait, type TraitRow } from "~/lib/traits";
 import type { TimelineResponse } from "~/queries/analytics";
 import type { PayerChain } from "~/queries/payouts";
 
@@ -27,17 +27,20 @@ const shares = (rows: TraitRow[]) =>
 
 function findingsOf(data: TimelineResponse, model: StrategyModel, traits: Trait[], payers: PayerChain[] | null): Finding[] {
   const out: Finding[] = [];
-  const { batches, growth, fromNew, newTemplates, checkpoint, atCheckpoint, drawn } = model;
+  const { batches, growth, otherChange, fromNew, newTemplates, checkpoint, atCheckpoint, drawn } = model;
   const total = data.templates.length;
 
   const since = batches.find((b) => b.key !== "before")?.label;
   out.push({
     key: "growth",
-    say: growth <= 0 ? "Monthly kickback is shrinking." : fromNew >= growth / 2 ? "New templates bring the growth." : "Older templates bring the growth.",
+    say: growth === 0 ? "Monthly kickback is unchanged." : growth < 0 ? "Monthly kickback is shrinking."
+      : otherChange > growth / 2 ? "Most growth came from outside the current catalog."
+      : fromNew >= growth / 2 ? "New templates bring the growth." : "Older templates bring the growth.",
     why: (
       <>
-        <Fig>{signedUsd(growth)}</Fig> a month in 30 days: <Fig>{signedUsd(fromNew)}</Fig> from the <Fig>{fmtNum(newTemplates)}</Fig> published since{" "}
-        {since}, <Fig>{signedUsd(growth - fromNew)}</Fig> from the <Fig>{fmtNum(total - newTemplates)}</Fig> before.
+        <Fig>{signedUsd(growth)}</Fig> over the previous 30 days. <Fig>{signedUsd(fromNew)}</Fig> from the <Fig>{fmtNum(newTemplates)}</Fig> published since{" "}
+        {since}, <Fig>{signedUsd(growth - fromNew - otherChange)}</Fig> from the <Fig>{fmtNum(total - newTemplates)}</Fig> before.
+        {otherChange !== 0 && <> Outside the current catalog, <Fig>{signedUsd(otherChange)}</Fig>.</>}
       </>
     ),
     to: "#trend",
@@ -134,6 +137,25 @@ function findingsOf(data: TimelineResponse, model: StrategyModel, traits: Trait[
       ...pays,
     });
 
+  const [quiet, , frequent] = model.frequency;
+  if (quiet.count >= 5 && frequent.count >= 5) {
+    const stronger = frequent.paid / frequent.count > quiet.paid / quiet.count;
+    out.push({
+      key: "deployment-days",
+      say: stronger && differ(frequent.paid, frequent.count, quiet.paid, quiet.count)
+        ? "Templates deployed on several days paid more often."
+        : "Compare deployment days before the first payment.",
+      why: (
+        <>
+          Among templates still unpaid after two weeks, <Fig>{frequent.paid} of {frequent.count}</Fig> with deployments on at least two days earned by day 45,
+          compared with <Fig>{quiet.paid} of {quiet.count}</Fig> with none.
+        </>
+      ),
+      to: "#deployment-days",
+      link: "Deployment days",
+    });
+  }
+
   if (payers) {
     const s = payerStats(payers);
     if (s.due > 0 && s.keptDue > 0) {
@@ -148,21 +170,21 @@ function findingsOf(data: TimelineResponse, model: StrategyModel, traits: Trait[
     }
   }
 
-  const idle = data.templates.filter((t) => notTakenUp(t, Date.parse(data.sampledAt)));
-  if (idle.length > 0) {
-    const kindCount = new Map<string, number>();
-    for (const t of idle) kindCount.set(t.kind, (kindCount.get(t.kind) ?? 0) + 1);
-    const [[kind, n]] = [...kindCount].sort((a, b) => b[1] - a[1]);
+  const now = Date.parse(data.sampledAt);
+  const noneTried = data.templates.filter((t) => notTakenUp(t, now)).length;
+  const tried = data.templates.filter((t) => triedThenIdle(t, now)).length;
+  if (noneTried || tried) {
     out.push({
       key: "idle",
-      say: `${fmtNum(idle.length)} templates found no users.`,
+      say: `${fmtNum(noneTried + tried)} idle templates have never paid.`,
       why: (
         <>
-          Past day <Fig>{FAIR_CHANCE_DAYS}</Fig>, never paid and nothing in use, but still in the upgrade queue. The biggest group is {mid(kindLabel(kind))}, with <Fig>{fmtNum(n)}</Fig>.
+          At least <Fig>{FAIR_CHANCE_DAYS}</Fig> days old. <Fig>{fmtNum(noneTried)}</Fig> have no recorded projects.
+          Another <Fig>{fmtNum(tried)}</Fig> had projects but none are active now.
         </>
       ),
       to: "#idle",
-      link: "Not taken up",
+      link: "Idle templates",
     });
   }
   return out;

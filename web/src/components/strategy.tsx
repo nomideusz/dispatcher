@@ -6,7 +6,8 @@ import { Disclosure, DOCKET, DocketCell, Fig, Section } from "~/components/page"
 import { ChartContainer } from "~/components/ui/chart";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableMeter, TableRow, TableRowHead, useSort } from "~/components/ui/table";
 import { VerdictGuide } from "~/components/verdict-guide";
-import { ageDays, DAY, daysToPay, earned30, FAIR_CHANCE_DAYS, HEALTH_FLOOR, inUse, idleNow, lifeOf, notTakenUp, paidCurve, publishedOn, stoppedPaying, usedNow } from "~/lib/catalog";
+import { ageDays, DAY, daysToPay, earned30, FAIR_CHANCE_DAYS, HEALTH_FLOOR, inUse, idleNow, idleUnpaid, lifeOf, notTakenUp, triedThenIdle, paidCurve, publishedOn, stoppedPaying, usedNow } from "~/lib/catalog";
+import { deploymentFrequency, earningsByAge, MILESTONES, monthStart } from "~/lib/patterns";
 import { fmtDay, fmtNum, fmtUsd, fmtUsdTick, shortNames } from "~/lib/format";
 import { kindLabel, originLabel } from "~/lib/traits";
 import { cn } from "~/lib/utils";
@@ -51,16 +52,6 @@ const signed = (v: number, abs: string) => `${v >= 0 ? "+" : "−⁠"}${abs}`;
 export const signedUsd = (v: number) => signed(v, fmtUsd(Math.abs(v)));
 const signedNum = (v: number) => signed(v, fmtNum(Math.abs(v)));
 
-/** Invoices a payer had sent by a moment. Between the first and the last
- * they are spread evenly, which is how a monthly bill falls. */
-const invoicesBy = (p: PayerChain, at: number) => {
-  const first = Date.parse(p.firstAt);
-  const last = Date.parse(p.lastAt);
-  if (at < first) return 0;
-  if (at >= last || p.invoices < 2) return p.invoices;
-  return 1 + Math.floor(((at - first) / (last - first)) * (p.invoices - 1));
-};
-
 type Batch = { key: string; label: string; color: string; templates: TimelineTemplate[] };
 
 /** Templates by the month they were published: the newest settled months
@@ -98,27 +89,24 @@ export type StrategyModel = ReturnType<typeof buildStrategy>;
  * out and the rest still builds. */
 export function buildStrategy(data: TimelineResponse, payers: PayerChain[] | null) {
   const { templates, points } = data;
-  const today = data.sampledAt.slice(0, 10);
+  const today = points.at(-1)?.date ?? data.sampledAt.slice(0, 10);
   const batches = batchesOf(templates, today);
 
-  /** What each batch earned in the 30 days to `end`. Railway's own figure is a
-   * rolling 30×24h, which touches 31 dates, so this counts 31 to agree with it. */
+  // Match Money's 30 UTC dates. Keep earnings outside today's published
+  // catalog separate so the stack reconciles with the workspace total.
   const earnedBy = (end: string) => {
-    const from = iso(utc(end) - 30 * DAY);
+    const from = monthStart(end);
     return batches.map((b) =>
       b.templates.reduce(
-        (s, t) => s + t.activity.reduce((n, a) => (a.date >= from && a.date <= end ? n + a.earnedCents / 100 : n), 0),
+        (s, t) => s + t.activity.reduce((n, a) => (a.date >= from && a.date <= end ? n + a.earnedCents : n), 0),
         0,
-      ),
+      ) / 100,
     );
   };
 
-  /** Templates that earned in the 30 days to `end`, over the same 31 dates
-   * as earnedBy. Counted from activity, not Railway's earningTemplates,
-   * which lags a day, so today's figure is the docket's "Earning". */
   const earningBy = (end: string) => {
-    const from = iso(utc(end) - 30 * DAY);
-    return templates.filter((t) => t.activity.reduce((n, a) => (a.date >= from && a.date <= end ? n + a.earnedCents : n), 0) > 0).length;
+    const from = monthStart(end);
+    return templates.filter((t) => t.activity.some((a) => a.date >= from && a.date <= end && a.earnedCents > 0)).length;
   };
 
   /** The catalog, its payers and its month of kickback, as of the end of a day. */
@@ -129,12 +117,14 @@ export function buildStrategy(data: TimelineResponse, payers: PayerChain[] | nul
     const published = seen[seen.length - 1]?.published ?? 0;
     const endMs = utc(end);
     const paying = payers?.filter(
-      (p) => Date.parse(p.firstAt) <= endMs + DAY && endMs <= Date.parse(p.nextDueAt) + PAYER_GRACE,
+      (p) => Date.parse(p.firstAt) < endMs + DAY && endMs <= Date.parse(p.nextDueAt) + PAYER_GRACE,
     );
     // Those on a second or later invoice by then: the kickback that repeats.
-    const repeat = paying ? paying.filter((p) => invoicesBy(p, endMs + DAY) >= 2).length : null;
+    const repeat = paying ? paying.filter((p) => p.secondAt && Date.parse(p.secondAt) < endMs + DAY).length : null;
     const earned = earnedBy(end);
-    const total = earned.reduce((s, v) => s + v, 0);
+    const from = monthStart(end);
+    const total = seen.reduce((s, p) => p.date >= from ? s + p.earnedCents : s, 0) / 100;
+    const other = Math.round((total - earned.reduce((s, v) => s + v, 0)) * 100) / 100;
     return {
       published,
       earning: earningBy(end),
@@ -143,6 +133,7 @@ export function buildStrategy(data: TimelineResponse, payers: PayerChain[] | nul
       repeat,
       firstInvoice: paying && repeat != null ? paying.length - repeat : null,
       total,
+      other,
       ...Object.fromEntries(earned.map((v, i) => [`b${i}`, v])),
     };
   };
@@ -175,9 +166,12 @@ export function buildStrategy(data: TimelineResponse, payers: PayerChain[] | nul
 
   // Growth over the last 30 days, per batch.
   const now = earnedBy(today);
-  const then = earnedBy(iso(utc(today) - 30 * DAY));
+  const then = batches.map((b) => b.templates.reduce((s, t) => s + t.previous30Cents, 0) / 100);
   const change = now.map((v, i) => v - then[i]);
-  const growth = change.reduce((s, v) => s + v, 0);
+  const total = weeks.at(-1)?.total ?? 0;
+  const previous = data.previous30Cents / 100;
+  const growth = total - previous;
+  const otherChange = Math.round((growth - change.reduce((s, v) => s + v, 0)) * 100) / 100;
   const fromNew = batches.reduce((s, b, i) => (b.key === "before" ? s : s + change[i]), 0);
   const newTemplates = batches.reduce((s, b) => (b.key === "before" ? s : s + b.templates.length), 0);
 
@@ -203,7 +197,9 @@ export function buildStrategy(data: TimelineResponse, payers: PayerChain[] | nul
   const checkpoint = ends.length ? Math.min(...ends) : null;
   const atCheckpoint = curves.map((c, i) => (drawn[i] && checkpoint != null ? c[checkpoint] : null));
 
-  return { batches, weeks, monthAgo, now, growth, fromNew, newTemplates, ageRows, drawn, checkpoint, atCheckpoint };
+  const milestones = batches.map((b) => earningsByAge(data, b.templates));
+  const frequency = deploymentFrequency(data);
+  return { batches, weeks, monthAgo, now, total, previous, growth, otherChange, milestones, frequency, fromNew, newTemplates, ageRows, drawn, checkpoint, atCheckpoint };
 }
 
 /** Where every template stands today. Exactly one row per template. */
@@ -224,11 +220,16 @@ export function tiersOf(templates: TimelineTemplate[], nowMs: number) {
     {
       label: "Too young to call",
       hint: `under ${FAIR_CHANCE_DAYS} days old, never paid, nothing in use`,
-      has: (t) => idleNow(t) && !t.firstPaidAt && !notTakenUp(t, nowMs),
+      has: (t) => idleNow(t) && !t.firstPaidAt && !idleUnpaid(t, nowMs),
     },
     {
-      label: "Not taken up",
-      hint: `${FAIR_CHANCE_DAYS}+ days old, never paid, nothing in use`,
+      label: "Tried, now idle",
+      hint: `${FAIR_CHANCE_DAYS}+ days old, past projects, never paid`,
+      has: (t) => triedThenIdle(t, nowMs),
+    },
+    {
+      label: "No projects",
+      hint: `${FAIR_CHANCE_DAYS}+ days old, no recorded projects or kickback`,
       has: (t) => notTakenUp(t, nowMs),
     },
   ];
@@ -258,22 +259,23 @@ export function tiersOf(templates: TimelineTemplate[], nowMs: number) {
 /** The page's opening figures: is the monthly kickback growing, how concentrated it is, how often a template comes to pay and what
  * one that does brings in. */
 export function StrategyDocket({ data, model }: { data: TimelineResponse; model: StrategyModel }) {
-  const { growth } = model;
+  const { total, previous, growth } = model;
   const { templates } = data;
   const name = shortNames(templates.map((t) => t.name));
   const nowMs = Date.parse(data.sampledAt);
-  const total = templates.reduce((s, t) => s + earned30(t), 0);
   const ranked = [...templates].sort((a, b) => earned30(b) - earned30(a));
   const topShare = (n: number) => (total > 0 ? ranked.slice(0, n).reduce((s, t) => s + earned30(t), 0) / total : 0);
   const earners = ranked.filter((t) => earned30(t) > 0);
-  const median = earners.length ? earned30(earners[Math.floor(earners.length / 2)]) : 0;
+  const mid = Math.floor(earners.length / 2);
+  const median = earners.length ? (earned30(earners[mid]) + earned30(earners[Math.floor((earners.length - 1) / 2)])) / 2 : 0;
+  const catalogTotal = earners.reduce((sum, t) => sum + earned30(t), 0);
   const old = templates.filter((t) => ageDays(t, nowMs) >= FAIR_CHANCE_DAYS);
   const paid = paidCurve(templates.flatMap((t) => lifeOf(t, nowMs) ?? []), FAIR_CHANCE_DAYS);
 
   return (
     <div className={cn(DOCKET, "grid-cols-2 lg:grid-cols-4")}>
-      <DocketCell label="Monthly kickback" value={fmtUsd(total)}>
-        <Fig>{signedUsd(growth)}</Fig> in 30 days, from <Fig>{fmtUsd(total - growth)}</Fig>
+      <DocketCell label="Kickback, last 30 days" value={fmtUsd(total)}>
+        <Fig>{signedUsd(growth)}</Fig> from <Fig>{fmtUsd(previous)}</Fig> in the previous period
       </DocketCell>
       <DocketCell label="Earning" value={`${fmtNum(earners.length)} of ${fmtNum(templates.length)}`}>
         {ranked[0] && (
@@ -284,7 +286,7 @@ export function StrategyDocket({ data, model }: { data: TimelineResponse; model:
         )}
       </DocketCell>
       <DocketCell label={`Paid by day ${FAIR_CHANCE_DAYS}`} value={paid[FAIR_CHANCE_DAYS].share == null ? "—" : pct(paid[FAIR_CHANCE_DAYS].share!)}>
-        of templates, counting young ones for the days they&apos;ve been live
+        estimated across <Fig>{fmtNum(templates.length)}</Fig> templates, <Fig>{fmtNum(old.length)}</Fig> at least 45 days old
         {paid[30].share != null && (
           <>
             ; <Fig>{pct(paid[30].share!)}</Fig> by day <Fig>30</Fig>
@@ -293,7 +295,7 @@ export function StrategyDocket({ data, model }: { data: TimelineResponse; model:
       </DocketCell>
       <DocketCell label="One that pays brings" value={fmtUsd(median)}>
         a month, the median of the <Fig>{fmtNum(earners.length)}</Fig> earning; the average is{" "}
-        <Fig>{fmtUsd(earners.length ? total / earners.length : 0)}</Fig>.{" "}
+        <Fig>{fmtUsd(earners.length ? catalogTotal / earners.length : 0)}</Fig>.{" "}
         <Fig>{fmtNum(old.filter((t) => earned30(t) === 0).length)}</Fig> of the <Fig>{fmtNum(old.length)}</Fig> past day{" "}
         <Fig>{FAIR_CHANCE_DAYS}</Fig> earn nothing
       </DocketCell>
@@ -304,7 +306,8 @@ export function StrategyDocket({ data, model }: { data: TimelineResponse; model:
 /** Is publishing paying: the month's kickback by publishing month, then the
  * catalog, its new projects, its use and its payers, week by week. */
 export function Trend({ data, model }: { data: TimelineResponse; model: StrategyModel }) {
-  const { batches, weeks, monthAgo, now } = model;
+  const { batches, weeks, monthAgo, now, previous } = model;
+  const showOther = weeks.some((w) => w.other > 0);
   const { templates } = data;
   const name = shortNames(templates.map((t) => t.name));
   const last = weeks[weeks.length - 1];
@@ -329,7 +332,7 @@ export function Trend({ data, model }: { data: TimelineResponse; model: Strategy
             label: `${b.label} (${fmtNum(b.templates.length)})`,
             color: b.color,
             value: fmtUsd(now[i]),
-          }))}
+          })).concat(showOther ? [{ label: "Outside current catalog", color: "var(--chart-other)", value: fmtUsd(last.other) }] : [])}
         />
         <ChartContainer config={{}} className="aspect-auto h-56 w-full lg:h-64">
           <AreaChart {...sync} aria-label="Trailing 30-day kickback, stacked by publishing month">
@@ -365,10 +368,11 @@ export function Trend({ data, model }: { data: TimelineResponse; model: Strategy
                 isAnimationActive={false}
               />
             ))}
+            {showOther && <Area name="Outside current catalog" dataKey="other" stackId="k" stroke="var(--card)" fill="var(--chart-other)" fillOpacity={1} isAnimationActive={false} />}
           </AreaChart>
         </ChartContainer>
         <p className="text-xs text-muted-foreground">
-          The top edge is the month&apos;s kickback, <Fig>{fmtUsd(last.total)}</Fig> now and <Fig>{fmtUsd(monthAgo.total)}</Fig> 30 days ago.
+          The top edge shows 30 days of kickback. <Fig>{fmtUsd(last.total)}</Fig> so far, against <Fig>{fmtUsd(previous)}</Fig> at the same time in the previous period.
         </p>
       </section>
 
@@ -470,7 +474,8 @@ export function Trend({ data, model }: { data: TimelineResponse; model: Strategy
       )}
       <Disclosure label="How these are counted">
         <p>
-          Monthly kickback is Railway&apos;s trailing 30 days, which can take in a day more than “Last 30 days” on Money.
+          As on Money, the last 30 days include today in UTC and the 29 dates before it. The comparison ends at the same time of day.
+          {showOther && " Amounts we can’t tie to a currently published template appear outside the catalog."}
         </p>
         <p>
           New projects count whole weeks, so the one under way and the one tracking began in are left out, and the key shows the last whole week.
@@ -518,7 +523,7 @@ export function Cohorts({ model }: { model: StrategyModel }) {
           const at = atCheckpoint[i];
           if (!at || at.share == null) return [];
           return [{
-            label: `${b.label} (${fmtNum(b.templates.length)})`,
+            label: `${b.label} (${fmtNum(at.n)} of ${fmtNum(b.templates.length)} old enough)`,
             color: b.color,
             line: true,
             value: (
@@ -571,6 +576,67 @@ export function Cohorts({ model }: { model: StrategyModel }) {
   );
 }
 
+/** Each cell shows its own denominator. Recent batches may qualify for
+ * day 30 long before we can report their day 90 results. */
+export function LaunchEvidence({ model }: { model: StrategyModel }) {
+  const { batches, milestones, frequency } = model;
+  return (
+    <div className="grid gap-x-8 gap-y-6 xl:grid-cols-2">
+      <section className="min-w-0 space-y-2" aria-labelledby="age-title">
+        <h3 id="age-title" className="text-base font-semibold">Average kickback per template</h3>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Published</TableHead>
+              {MILESTONES.map((days) => <TableHead key={days} numeric>Day {days}</TableHead>)}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {batches.map((b, i) => (
+              <TableRow key={b.key}>
+                <TableRowHead>{b.label}</TableRowHead>
+                {milestones[i].map(({ days, count, mean }) => (
+                  <TableCell key={days} numeric>
+                    {mean == null ? "—" : fmtUsd(mean)}
+                    <span className="block text-xs text-muted-foreground">{fmtNum(count)} eligible</span>
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        <p className="text-xs text-muted-foreground">
+          Cumulative kickback from publication, including templates that earned nothing. Each column counts only templates tracked from launch that reached that age. A gap across the cutoff excludes that template.
+        </p>
+      </section>
+      <section id="deployment-days" className="min-w-0 scroll-mt-20 space-y-2" aria-labelledby="frequency-title">
+        <h3 id="frequency-title" className="text-base font-semibold">Deployment days and first payments</h3>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Days with deploys</TableHead>
+              <TableHead numeric>Unpaid at 14 days</TableHead>
+              <TableHead numeric>Paid by day 45</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {frequency.map(({ label, count, paid }) => (
+              <TableRow key={label}>
+                <TableRowHead>{label}</TableRowHead>
+                <TableCell numeric>{fmtNum(count)}</TableCell>
+                <TableCell numeric>{count ? <>{fmtNum(paid)} <span className="text-muted-foreground">({pct(paid / count)})</span></> : "—"}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        <p className="text-xs text-muted-foreground">
+          Among templates still unpaid after two weeks, how many earned by day 45? Each day the deployment count rose in those two weeks counts once, including redeploys and our own. Only templates with early tracking and 45 days of history qualify.
+        </p>
+      </section>
+    </div>
+  );
+}
+
 /** What the day-21 read has told so far: the stored checkpoint of the
  * verdict backtest, in the two groups it compares. */
 export function EarlyRead({ verdicts }: { verdicts: VerdictsResponse | null | undefined }) {
@@ -597,8 +663,7 @@ export function EarlyRead({ verdicts }: { verdicts: VerdictsResponse | null | un
       </div>
       <p className="text-xs text-muted-foreground">
         Tested once, on {fmtDay(c.judgedAt)}, over the <Fig>{fmtNum(c.n)}</Fig> templates that had reached day {c.horizon}
-        {c.p1.result === "pass" ? ". It passed" : c.p1.result === "fail" ? ". It failed, so no template reads keep" : ". Too few to say, so no template reads keep yet"}
-        ; the groups are small, and day 90 is tested next.
+        {c.p1.result === "pass" ? ". It passed" : c.p1.result === "fail" ? ". It failed, so no template reads keep" : ". Too few to say, so no template reads keep yet"}. The groups are small.
       </p>
       <VerdictGuide verdicts={verdicts} label="What the Verdict column means" />
     </section>
@@ -665,7 +730,7 @@ export function CatalogTiers({ data }: { data: TimelineResponse }) {
               {t.health != null && t.health < HEALTH_FLOOR && <>, health {t.health.toFixed(0)}%</>}
             </span>
           ))}
-          . Each had a deployer who paid, then left, so it may be broken; look at its health and upgrades before the ones nobody took up.
+          . Check health and upgrades for these templates first.
         </p>
       )}
     </section>
@@ -674,13 +739,20 @@ export function CatalogTiers({ data }: { data: TimelineResponse }) {
 
 type IdleKey = "name" | "kind" | "origin" | "services" | "age" | "projects";
 
-/** The templates nobody took up, by name: the list a decision to stop
- * maintaining starts from. */
-export function NotTakenUp({ data }: { data: TimelineResponse }) {
-  const { templates } = data;
-  const nowMs = Date.parse(data.sampledAt);
-  const name = shortNames(templates.map((t) => t.name));
-  const idle = templates.filter((t) => notTakenUp(t, nowMs));
+/** Separate past adoption from no recorded projects, with the same sortable
+ * template detail for each outcome. */
+export function IdleTemplates({ data }: { data: TimelineResponse }) {
+  const now = Date.parse(data.sampledAt);
+  return (
+    <div className="space-y-4">
+      <IdleList title="No projects" idle={data.templates.filter((t) => notTakenUp(t, now))} nowMs={now} />
+      <IdleList title="Tried, now idle" idle={data.templates.filter((t) => triedThenIdle(t, now))} nowMs={now} />
+    </div>
+  );
+}
+
+function IdleList({ title, idle, nowMs }: { title: string; idle: TimelineTemplate[]; nowMs: number }) {
+  const name = shortNames(idle.map((t) => t.name));
   const [all, setAll] = useState(false);
   const { rows, head } = useSort(
     idle,
@@ -703,22 +775,22 @@ export function NotTakenUp({ data }: { data: TimelineResponse }) {
   const originals = idle.filter((t) => t.origin === "original").length;
   return (
     <section className="min-w-0 space-y-2 pt-4">
-      <h3 className="text-base font-semibold">Not taken up</h3>
+      <h3 className="text-base font-semibold">{title}</h3>
       <p className="max-w-[80ch] text-sm text-muted-foreground">
-        <Fig>{fmtNum(idle.length)}</Fig> templates past day {FAIR_CHANCE_DAYS} that have never paid and have nothing in use:{" "}
+        <Fig>{fmtNum(idle.length)}</Fig> at least {FAIR_CHANCE_DAYS} days old with no recorded kickback or current use.{" "}
         {tally.map(([k, n], i) => (
           <span key={k}>
             {i > 0 && ", "}
             <Fig>{fmtNum(n)}</Fig> {kindLabel(k)}
           </span>
         ))}
-        ; <Fig>{fmtNum(originals)}</Fig> of them originals. Each still takes its turn in the upgrade queue.
+        . <Fig>{fmtNum(originals)}</Fig> marked original.
       </p>
-      <Table className="min-w-[34rem]">
+      <Table className="sm:min-w-[34rem]">
         <TableHeader>
           <TableRow>
             {head("name", "Template")}
-            {head("kind", "Kind")}
+            {head("kind", "Kind", { className: "max-sm:hidden" })}
             {head("origin", "Origin", { className: "max-sm:hidden" })}
             {head("services", "Services", { numeric: true, className: "max-sm:hidden" })}
             {head("age", "Days old", { numeric: true })}
@@ -733,7 +805,7 @@ export function NotTakenUp({ data }: { data: TimelineResponse }) {
                   {name(t.name)}
                 </Link>
               </TableRowHead>
-              <TableCell className="text-muted-foreground">{kindLabel(t.kind)}</TableCell>
+              <TableCell className="text-muted-foreground max-sm:hidden">{kindLabel(t.kind)}</TableCell>
               <TableCell className="text-muted-foreground max-sm:hidden">{originLabel(t.origin)}</TableCell>
               <TableCell numeric className="max-sm:hidden">{fmtNum(t.services)}</TableCell>
               <TableCell numeric>{fmtNum(Math.floor(ageDays(t, nowMs)))}</TableCell>

@@ -175,3 +175,20 @@ func TestTimelinePreviousMatchesElapsed(t *testing.T) {
 		t.Errorf("window = %d¢, previous = %d¢; want 70¢ and 100¢", got.Window.EarnedCents, got.Window.PreviousEarnedCents)
 	}
 }
+
+func TestTimelinePatternsMatchesMoney(t *testing.T) {
+	now := time.Date(2026, 12, 25, 6, 0, 0, 0, time.UTC)
+	events := []timelineEvent{
+		{TemplateID: "a", SampledAt: timelineStart(now, 60), EarnedCents: 2},
+		{TemplateID: "a", SampledAt: now.AddDate(0, 0, -30).Add(-time.Hour), EarnedCents: 7},
+		{TemplateID: "a", SampledAt: now.AddDate(0, 0, -30), EarnedCents: 20},
+		{TemplateID: "archived", SampledAt: now.AddDate(0, 0, -40), EarnedCents: 13},
+	}
+	build := func(days int) timelineResponse {
+		return buildTimeline(days, now, now.AddDate(-1, 0, 0), events, nil, []timelineTemplate{{TemplateID: "a"}}, nil)
+	}
+	all, money := build(120), build(30)
+	if all.Previous30Cents != money.Window.PreviousEarnedCents || all.Previous30Cents != 22 || all.Templates[0].Previous30Cents != 9 {
+		t.Fatalf("previous 30 days: workspace %d, template %d, Money %d", all.Previous30Cents, all.Templates[0].Previous30Cents, money.Window.PreviousEarnedCents)
+	}
+}

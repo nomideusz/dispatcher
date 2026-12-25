@@ -79,6 +79,8 @@ export interface TimelineTemplate {
   supportHealth: number | null;
   /** templateMetrics.earningsLast30Days, in dollars. */
   earned30d: number | null;
+  /** Previous 30 UTC days up to the same time of day as Money. */
+  previous30Cents: number;
   lifetimeCents: number;
   /** In the selected range; activity is the same, day by day. */
   earnedCents: number;
@@ -93,6 +95,7 @@ export interface TimelineTemplate {
 }
 
 export interface TimelineResponse {
+  previous30Cents: number;
   sampledAt: string;
   trackedSince: string;
   window: {

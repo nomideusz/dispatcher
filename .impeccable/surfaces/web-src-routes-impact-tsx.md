@@ -19,6 +19,6 @@ STORY: Read what each kind of change did, find the changes that moved something,
 
 FIRST VIEWPORT: Two or three plain sentences over a table by kind of change, with the pace of unchanged templates as the yardstick. The list of changes starts below it, on what moved, newest first.
 
-FORM: One ledger row per template and day, before → after in every column. A row opens in place. The daily charts share one slider, and a day on the catalog chart filters the ledger.
+FORM: One ledger row per template, showing its latest matching change, before → after in every column. Figures of several changes are never added up, because the days compared overlap. A row opens in place on all the template's changes. The daily charts share one slider, and a day on the catalog chart filters the ledger.
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance

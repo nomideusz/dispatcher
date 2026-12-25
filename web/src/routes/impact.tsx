@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { ImpactCatalog } from "~/components/impact-catalog";
-import { ChangeDetail, ChangesTable, entryId, outcome, SHOWS, type Entry, type Show } from "~/components/impact-changes";
+import { ChangeDetail, ChangesTable, TemplateChanges } from "~/components/impact-changes";
 import { ImpactHistory } from "~/components/impact-history";
 import { ImpactKinds, kindLabel } from "~/components/impact-kinds";
 import { ImpactQuiet } from "~/components/impact-quiet";
@@ -9,6 +9,7 @@ import { Fig, PageHeader, Section, useUrlState } from "~/components/page";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
 import { fmtAgo, fmtDay } from "~/lib/format";
+import { type Entry, entryId, type Group, groupChanges, SHOWS, type Show } from "~/lib/impact-groups";
 import { cn } from "~/lib/utils";
 import { impactQuery, type ImpactChange } from "~/queries/impact";
 
@@ -45,17 +46,16 @@ export default function Impact() {
   const scope = params.get("template") ?? "";
   const day = params.get("date") ?? "";
   const on = params.get("on") ?? "";
-  const open = params.get("open") ?? "";
   // One template or one day is a short list, so it opens in full.
   const show = SHOWS.find(s => s === params.get("show")) ?? (scope || day ? "all" : "moved");
 
   const report = useQuery(impactQuery(windowSize));
   const all = report.data?.templates ?? [];
   const entries = all.flatMap(template => template.changes.map(event => ({ template, event })));
-  const matching = entries.filter(({ template, event }) =>
+  const { groups, count } = groupChanges(all, show, (template, event) =>
     (!scope || template.code === scope) && (!day || event.date === day) && (!kind || event.change.split(", ").includes(kind)));
-  const shown = matching.filter(e => show === "all" || outcome(e.event) === show);
-  const count = (s: Show) => s === "all" ? matching.length : matching.filter(e => outcome(e.event) === s).length;
+  // A chosen template is one row, so it starts open; "-" is that row closed.
+  const open = params.get("open") ?? (scope && groups[0] ? entryId(groups[0]) : "");
 
   // The daily readings: of the open change's template, or the chosen one.
   const opened = entries.find(e => entryId(e) === open);
@@ -72,6 +72,11 @@ export default function Impact() {
   const pinned = manual && t && scope === t.code ? { template: t, event: manual } : undefined;
   const event: ImpactChange | undefined = open === scope + "/on" ? pinned?.event
     : t?.changes.find(c => c.date === opened?.event.date && c.change !== "Selected date");
+  // A picked date needs a row even when the template never changed.
+  const rows: Group[] = groups.length || !pinned ? groups : [{ ...pinned, result: "flat" }];
+  const openCode = opened?.template.code ?? (open === scope + "/on" ? scope : undefined);
+  const inTemplate: Entry[] = selected
+    ? [...(pinned ? [pinned] : []), ...selected.changes.map(event => ({ template: selected, event }))] : [];
   const keywords = [...new Set([t?.searchQuery, ...(t?.keywords ?? [])])].filter((q): q is string => !!q);
 
   const spans = <Choices label="Days on the chart" value={String(span)} change={key => set({ span: key === "30" ? null : key })}
@@ -93,9 +98,8 @@ export default function Impact() {
         onCompare={date => { set({ template: code, on: date, date: null, kind: null, show: null, open: code + "/on" }); jump("changes"); }} />
     </div>);
 
-  const toggle = (entry: Entry) => {
-    const id = entryId(entry);
-    set({ open: open === id ? null : id, query: null });
+  const toggle = (group: Group) => {
+    set({ open: openCode === group.template.code ? scope ? "-" : null : entryId(group), query: null });
     // Closing an earlier row can move the pressed one out of view.
     requestAnimationFrame(() => {
       const row = document.querySelector<HTMLElement>("#changes tr[data-open]");
@@ -120,12 +124,12 @@ export default function Impact() {
       : !all.length ? <p>Waiting for the first published template sample.</p> : <>
         {!!report.data?.kinds?.length && <ImpactKinds kinds={report.data.kinds} days={windowSize} since={report.data.days?.[0]?.date} kind={kind}
           onKind={k => { set({ ...clear, kind: k === kind ? null : k }); if (k !== kind) jump("changes"); }} />}
-        <Section id="changes" title="Changes" text="Each change with the days before and after it. Press a template for its keywords, wording and daily chart.">
+        <Section id="changes" title="Changes" text="One row per template, with its latest matching change and the days before and after it. Press a template for all its changes, their wording and keywords, and the daily chart.">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <div className="flex flex-wrap gap-1" role="group" aria-label="Show changes by result">
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Show templates by result">
               {SHOWS.map(s => <Button key={s} size="xs" aria-pressed={s === show} variant={s === show ? "secondary" : "ghost"}
                 onClick={() => set({ show: s, open: null, query: null })}>
-                {SHOW_LABELS[s]} <span className="text-muted-foreground tabular-nums">{count(s)}</span>
+                {SHOW_LABELS[s]} <span className="text-muted-foreground tabular-nums">{count[s]}</span>
               </Button>)}
             </div>
             <div className="flex flex-wrap items-center gap-2 max-sm:w-full sm:ml-auto">
@@ -145,13 +149,15 @@ export default function Impact() {
             <span>{day ? <>Changes on <Fig>{fmtDay(day)}</Fig></> : <>{selected?.name} around <Fig>{fmtDay(on)}</Fig></>}</span>
             <button type="button" className={action} onClick={() => set({ date: null, on: null, open: null })}>Clear date</button>
           </div>}
-          <ChangesTable key={[scope, day, kind, show].join("/")} entries={shown} pinned={pinned} open={open} window={windowSize} onToggle={toggle}
+          <ChangesTable key={[scope, day, kind, show].join("/")} groups={rows} open={openCode} window={windowSize} onToggle={toggle}
             empty={<>No changes match. <button type="button" className={action} onClick={() => set(clear)}>Show what moved</button></>}
             panel={<div className="space-y-6">
+              {inTemplate.length > 1 && <TemplateChanges key={code} entries={inTemplate} selected={open} window={windowSize}
+                onSelect={entry => set({ open: entryId(entry), query: null })} />}
               {event ? <ChangeDetail event={event} window={windowSize} /> : !detail.isError && <Skeleton className="h-24" />}
               {chart}
             </div>} />
-          {scope && !open && <div className="pt-4">{chart}</div>}
+          {scope && !rows.length && <div className="pt-4">{chart}</div>}
         </Section>
         {!!report.data?.days?.length && <Section id="days" title="The catalog day by day" text="All templates together, with the changes made each day.">
           {spans}

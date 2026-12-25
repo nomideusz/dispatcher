@@ -171,16 +171,17 @@ type payoutTemplateTotal struct {
 type payerChain struct {
 	// Name is a stable pseudonym derived from the template and first invoice
 	// (see payerName); Rank orders every chain by TotalCents, 1 = biggest.
-	Name         string    `json:"name"`
-	Rank         int       `json:"rank"`
-	TemplateID   string    `json:"templateId"`
-	TemplateName string    `json:"templateName"`
-	FirstAt      time.Time `json:"firstAt"`
-	LastAt       time.Time `json:"lastAt"`
-	NextDueAt    time.Time `json:"nextDueAt"`
-	Invoices     int       `json:"invoices"`
-	TotalCents   int64     `json:"totalCents"`
-	LastCents    int64     `json:"lastCents"`
+	Name         string     `json:"name"`
+	Rank         int        `json:"rank"`
+	TemplateID   string     `json:"templateId"`
+	TemplateName string     `json:"templateName"`
+	FirstAt      time.Time  `json:"firstAt"`
+	SecondAt     *time.Time `json:"secondAt"` // first return, even if a later cycle was missed
+	LastAt       time.Time  `json:"lastAt"`
+	NextDueAt    time.Time  `json:"nextDueAt"`
+	Invoices     int        `json:"invoices"`
+	TotalCents   int64      `json:"totalCents"`
+	LastCents    int64      `json:"lastCents"`
 	// Gaps lists the skipped cycles the payer came back from, each as how
 	// many invoices were paid before it.
 	Gaps []int `json:"gaps"`
@@ -661,6 +662,9 @@ func chainPayers(templateID, name string, invs []invoice, now time.Time) []payer
 			chains = append(chains, &payerChain{TemplateID: templateID, TemplateName: name, FirstAt: inv.Start, LastAt: inv.Start, Invoices: 1, TotalCents: inv.Cents, LastCents: inv.Cents, Gaps: []int{}, firstEarliest: inv.Earliest, lastEarliest: inv.Earliest})
 			continue
 		}
+		if best.Invoices == 1 {
+			best.SecondAt = &inv.Start
+		}
 		best.LastAt, best.Invoices, best.TotalCents, best.LastCents, best.lastEarliest = inv.Start, best.Invoices+1, best.TotalCents+inv.Cents, inv.Cents, inv.Earliest
 	}
 	chains = joinSkipped(chains)
@@ -718,6 +722,9 @@ func joinSkipped(chains []*payerChain) []*payerChain {
 		}
 		// c's own gaps are still empty: it is joined before anything joins it.
 		best.Gaps = append(best.Gaps, best.Invoices)
+		if best.Invoices == 1 {
+			best.SecondAt = &c.FirstAt
+		}
 		best.Invoices += c.Invoices
 		best.TotalCents += c.TotalCents
 		best.LastAt, best.LastCents, best.lastEarliest = c.LastAt, c.LastCents, c.lastEarliest

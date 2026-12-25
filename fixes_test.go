@@ -42,6 +42,11 @@ func TestParseFix(t *testing.T) {
 // on the fix day are not credited to it.
 func TestTimelineCountsProjectsSinceFix(t *testing.T) {
 	db := openDB(filepath.Join(t.TempDir(), "fixes.duckdb"))
+	conn, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
 	today := time.Now().UTC().Truncate(24 * time.Hour)
 	fixDay := today.AddDate(0, 0, -2)
 	published := today.AddDate(0, 0, -10)

@@ -9,19 +9,19 @@ import (
 	"gorm.io/gorm"
 )
 
-// timelineEvent is one rise a template showed between two consecutive
-// snapshots: kickback booked (totalPayout rose) or projects added (projects
-// rose). SampledAt is the snapshot that saw it and PreviousAt the one before,
+// timelineEvent records increases in kickback, projects or deployments.
+// SampledAt is the snapshot that saw it and PreviousAt the one before,
 // so the change happened in between — after a collection gap that spans days.
 // Ledger rows are credit payouts from Railway's history, at their exact time;
 // they cover the money earned before the first snapshot.
 type timelineEvent struct {
-	TemplateID  string
-	SampledAt   time.Time
-	PreviousAt  time.Time
-	EarnedCents int64
-	NewProjects int64
-	Ledger      bool
+	TemplateID     string
+	SampledAt      time.Time
+	PreviousAt     time.Time
+	EarnedCents    int64
+	NewProjects    int64
+	NewDeployments int64
+	Ledger         bool
 }
 
 // usageSample is the workspace's project counts at one collector sample,
@@ -62,9 +62,10 @@ type timelinePoint struct {
 }
 
 type timelineActivity struct {
-	Date        string `json:"date"`
-	EarnedCents int64  `json:"earnedCents"`
-	NewProjects int64  `json:"newProjects"`
+	Date           string `json:"date"`
+	EarnedCents    int64  `json:"earnedCents"`
+	NewProjects    int64  `json:"newProjects"`
+	NewDeployments int64  `json:"newDeployments,omitempty"`
 }
 
 // timelineTemplate is a template's latest snapshot plus what the timeline
@@ -81,19 +82,20 @@ type timelineTemplate struct {
 	// FixNewProjects and FixHealthThen judge the recorded fix: projects made
 	// since it went out (since the end of FixedOn when the time isn't known),
 	// and health on the last sample before it. Null when no sample predates it.
-	FixNewProjects *int64     `json:"fixNewProjects"`
-	FixHealthThen  *float64   `json:"fixHealthThen"`
-	PublishedAt    *time.Time `json:"publishedAt"`
-	FirstSeenAt    time.Time  `json:"firstSeenAt"`
-	Services       int64      `json:"services"`
-	Projects       int64      `json:"projects"`
-	ActiveProjects int64      `json:"activeProjects"`
-	Running        *int64     `json:"running"`
-	Deployments    *int64     `json:"deployments"`
-	Health         *float64   `json:"health"`
-	SupportHealth  *float64   `json:"supportHealth"`
-	Earned30d      *float64   `json:"earned30d"`
-	LifetimeCents  int64      `json:"lifetimeCents"`
+	FixNewProjects   *int64     `json:"fixNewProjects"`
+	FixHealthThen    *float64   `json:"fixHealthThen"`
+	PublishedAt      *time.Time `json:"publishedAt"`
+	FirstSeenAt      time.Time  `json:"firstSeenAt"`
+	DeploymentsSince *time.Time `json:"deploymentsSince"`
+	Services         int64      `json:"services"`
+	Projects         int64      `json:"projects"`
+	ActiveProjects   int64      `json:"activeProjects"`
+	Running          *int64     `json:"running"`
+	Deployments      *int64     `json:"deployments"`
+	Health           *float64   `json:"health"`
+	SupportHealth    *float64   `json:"supportHealth"`
+	Earned30d        *float64   `json:"earned30d"`
+	LifetimeCents    int64      `json:"lifetimeCents"`
 
 	EarnedCents int64              `json:"earnedCents" gorm:"-"`
 	NewProjects int64              `json:"newProjects" gorm:"-"`
@@ -162,11 +164,12 @@ func handleTimeline(db *gorm.DB) http.HandlerFunc {
 		templates := []timelineTemplate{}
 		err = db.WithContext(ctx).Raw(`
 			WITH seen AS (
-				SELECT template_id, MIN(sampled_at) AS first_seen_at
+				SELECT template_id, MIN(sampled_at) AS first_seen_at,
+				       MIN(sampled_at) FILTER (WHERE total_deployments IS NOT NULL) AS deployments_since
 				FROM template_snapshots WHERE status = 'PUBLISHED' GROUP BY template_id
 			)
 			SELECT s.template_id, s.name, s.code, COALESCE(k.kind, '') AS kind, COALESCE(o.origin, '') AS origin, COALESCE(f.fixed_on, '') AS fixed_on, f.fixed_at, s.published_at, seen.first_seen_at,
-			       s.services, s.projects, s.active_projects,
+			       seen.deployments_since, s.services, s.projects, s.active_projects,
 			       s.active_deployments AS running, s.total_deployments AS deployments,
 			       s.template_health AS health, s.support_health,
 			       s.earnings_last30_days AS earned30d,
@@ -187,7 +190,7 @@ func handleTimeline(db *gorm.DB) http.HandlerFunc {
 		}
 
 		// Money rises read every snapshot, the backfilled ones included;
-		// project rises only published ones, whose counts are real.
+		// project and deployment rises only published ones, whose counts are real.
 		events := []timelineEvent{}
 		err = db.WithContext(ctx).Raw(`
 			WITH money AS (
@@ -197,17 +200,18 @@ func handleTimeline(db *gorm.DB) http.HandlerFunc {
 				WINDOW w AS (PARTITION BY template_id ORDER BY sampled_at)
 			), usage AS (
 				SELECT template_id, sampled_at, LAG(sampled_at) OVER w AS previous_at,
-				       projects - LAG(projects) OVER w AS new_projects
+				       projects - LAG(projects) OVER w AS new_projects,
+				       total_deployments - LAG(total_deployments IGNORE NULLS) OVER w AS new_deployments
 				FROM template_snapshots WHERE status = 'PUBLISHED'
 				WINDOW w AS (PARTITION BY template_id ORDER BY sampled_at)
 			)
-			SELECT template_id, sampled_at, previous_at, earned_cents, 0 AS new_projects, false AS ledger
+			SELECT template_id, sampled_at, previous_at, earned_cents, 0 AS new_projects, 0 AS new_deployments, false AS ledger
 			FROM money WHERE earned_cents > 0
 			UNION ALL
-			SELECT template_id, sampled_at, previous_at, 0, new_projects, false
-			FROM usage WHERE new_projects > 0
+			SELECT template_id, sampled_at, previous_at, 0, GREATEST(0, new_projects), GREATEST(0, new_deployments), false
+			FROM usage WHERE new_projects > 0 OR new_deployments > 0
 			UNION ALL
-			SELECT template_id, created_at, created_at, amount_cents, 0, true
+			SELECT template_id, created_at, created_at, amount_cents, 0, 0, true
 			FROM payouts WHERE kind = 'credits'`).Scan(&events).Error
 		if err != nil {
 			fail(err)
@@ -341,6 +345,7 @@ func buildTimeline(days int, now, trackedSince time.Time, events []timelineEvent
 		}
 		a.EarnedCents += e.EarnedCents
 		a.NewProjects += e.NewProjects
+		a.NewDeployments += e.NewDeployments
 	}
 	for t, cents := range own30 {
 		if own := float64(cents) / 100; t.Earned30d == nil || own > *t.Earned30d {

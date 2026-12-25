@@ -34,6 +34,7 @@ export interface TimelineActivity {
   date: string;
   earnedCents: number;
   newProjects: number;
+  newDeployments?: number;
 }
 
 export interface TimelineTemplate {
@@ -60,6 +61,8 @@ export interface TimelineTemplate {
   /** Railway's Template.createdAt; the API has no separate publish date. */
   publishedAt: string | null;
   firstSeenAt: string;
+  /** First published sample with a deployment counter, before any observed increases. */
+  deploymentsSince: string | null;
   services: number;
   /** Projects other users created from the template (the public page's
    * "Total Projects"); activeProjects are the ones still up (its "Active

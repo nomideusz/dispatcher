@@ -100,6 +100,7 @@ export interface PayerChain {
   templateId: string;
   templateName: string;
   firstAt: string;
+  secondAt: string | null;
   lastAt: string;
   /** The next invoice due; for a skipped payer the one after the missed
    * one, for a lapsed payer the second one missed. */

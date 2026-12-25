@@ -345,8 +345,11 @@ func TestChainPayersJoinsAcrossOneSkippedCycle(t *testing.T) {
 
 	c := chainPayers("t", "T", []invoice{first, second, back, next}, now)
 	if len(c) != 1 || c[0].Status != "returning" || c[0].Invoices != 4 || c[0].TotalCents != 243 || c[0].LastCents != 95 ||
-		fmt.Sprint(c[0].Gaps) != "[2]" || !c[0].FirstAt.Equal(first.Start) || !c[0].NextDueAt.Equal(at("2026-12-10 09:00")) {
+		fmt.Sprint(c[0].Gaps) != "[2]" || !c[0].FirstAt.Equal(first.Start) || c[0].SecondAt == nil || !c[0].SecondAt.Equal(second.Start) || !c[0].NextDueAt.Equal(at("2026-12-10 09:00")) {
 		t.Errorf("one skipped cycle should stay one payer: %+v", c)
+	}
+	if c := chainPayers("t", "T", []invoice{second, back, next}, now); len(c) != 1 || c[0].SecondAt == nil || !c[0].SecondAt.Equal(back.Start) {
+		t.Errorf("first return after a skip should use the actual invoice date: %+v", c)
 	}
 	// Another new payer the day before: either could be the return.
 	if c := chainPayers("t", "T", []invoice{first, second, {Start: at("2026-10-09 02:00"), Cents: 5}, back, next}, now); len(c) != 3 {

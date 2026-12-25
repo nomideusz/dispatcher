@@ -12,12 +12,17 @@ import (
 // filter, BIGINT casts) is exercised along with the day bucketing.
 func TestTimelineBucketsDeltasGapsAndLedger(t *testing.T) {
 	db := openDB(filepath.Join(t.TempDir(), "timeline.duckdb"))
+	conn, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
 	now := time.Now().UTC()
 	today := now.Truncate(24 * time.Hour)
 	day := func(d int) time.Time { return today.AddDate(0, 0, d) }
 	t1 := day(-3).Add(10 * time.Hour)
 	t2 := day(-2).Add(10 * time.Hour)
-	t3 := day(-2).Add(12 * time.Hour) // backfilled: payout only
+	t3 := day(-2).Add(12 * time.Hour)                 // backfilled: payout only
 	t4 := now.Add(-time.Minute).Truncate(time.Second) // DuckDB keeps microseconds
 	if t4.Before(today) {
 		t4 = today
@@ -36,6 +41,9 @@ func TestTimelineBucketsDeltasGapsAndLedger(t *testing.T) {
 		snap(t3, "IMPORTED", 0, 0, 2.00),
 		snap(t4, "PUBLISHED", 8, 4, 2.00),
 	}
+	rows[0].TotalDeployments = pointerTo(int64(20))
+	rows[1].TotalDeployments = pointerTo(int64(23))
+	rows[3].TotalDeployments = pointerTo(int64(25))
 	if err := db.Create(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -107,6 +115,10 @@ func TestTimelineBucketsDeltasGapsAndLedger(t *testing.T) {
 		t.Fatalf("templates = %d, want 1", len(got.Templates))
 	}
 	a := got.Templates[0]
+	if a.DeploymentsSince == nil || !a.DeploymentsSince.Equal(t1) || len(a.Activity) != 3 ||
+		a.Activity[1].NewDeployments != 3 || a.Activity[2].NewDeployments != 2 {
+		t.Errorf("deployments should count only rises between published samples: %+v", a.Activity)
+	}
 	if a.LifetimeCents != 200 || a.EarnedCents != 400 || a.NewProjects != 8 || len(a.Activity) != 3 {
 		t.Errorf("template = %+v, want 200¢ lifetime, 400¢ earned, 8 new (3 over 3 active days)", a)
 	}

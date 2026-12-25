@@ -1,25 +1,49 @@
+import { useQuery } from "@tanstack/react-query";
 import { Pause, Play, RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GROUPS, groupOf } from "~/components/chart-kit";
 import { Button } from "~/components/ui/button";
-import { fmtCents, fmtNum, shortNames } from "~/lib/format";
+import { fmtCents, fmtDay, fmtNum, shortNames } from "~/lib/format";
 import { cn } from "~/lib/utils";
 import { KINDS, ORIGINS, type TimelineResponse, type TimelineTemplate } from "~/queries/analytics";
+import { payoutHistoryQuery, type PayerChain } from "~/queries/payouts";
 
-/** The board: kickback or new projects, day by day, run as a race between
+/** The board: daily gains run as a race between
  * templates or their groups. A Dispatcher reads like a departures board, so
  * that is the look: the date flips, the figures roll, rows glide to their
  * place and a stamp lands on a first kickback or a change of leader. */
 
-type Measure = "kickback" | "projects";
+type Measure = "kickback" | "projects" | "deployments" | "deployDays" | "payers" | "returns";
 type Field = "templates" | "kinds" | "sizes" | "origins" | "months" | "weeks";
-type Clock = "calendar" | "launch";
+type Clock = "recent" | "calendar" | "launch";
 type Count = "total" | "per";
 type Biggest = "kept" | "out";
 
-const MEASURES: { key: Measure; label: string; board: string }[] = [
-  { key: "kickback", label: "Kickback", board: "Kickback earned" },
-  { key: "projects", label: "New projects", board: "Projects made by users" },
+const MEASURES: { key: Measure; label: string; board: string; stamp: string; note: string }[] = [
+  {
+    key: "projects", label: "New projects", board: "Projects made by users", stamp: "First project",
+    note: "Counts projects we saw other users create, including those no longer running.",
+  },
+  {
+    key: "kickback", label: "Kickback", board: "Kickback earned", stamp: "First kickback",
+    note: "Counts kickback we could match to a template.",
+  },
+  {
+    key: "deployments", label: "Deployments", board: "New deployments", stamp: "First deploy",
+    note: "Counts increases in Railway’s deployment total, including redeploys and our own. Railway updates the count about once a day.",
+  },
+  {
+    key: "deployDays", label: "Deployment days", board: "Days with deployments", stamp: "First deploy",
+    note: "Each template scores once per day its deployment count rises, whether by one or a thousand. Groups add up those template days.",
+  },
+  {
+    key: "payers", label: "New payers", board: "First invoices", stamp: "First payer",
+    note: "Each payer counts once on their first recorded invoice for a template. We infer payers from billing dates.",
+  },
+  {
+    key: "returns", label: "Repeat payers", board: "Second invoices", stamp: "First return",
+    note: "Each payer counts once on their second invoice for a template, even after a skipped month. We infer payers from billing dates.",
+  },
 ];
 const FIELDS: { key: Field; label: string }[] = [
   { key: "templates", label: "Templates" },
@@ -30,6 +54,7 @@ const FIELDS: { key: Field; label: string }[] = [
   { key: "weeks", label: "Publish weeks" },
 ];
 const CLOCKS: { key: Clock; label: string }[] = [
+  { key: "recent", label: "Last 30 days" },
   { key: "calendar", label: "Calendar" },
   { key: "launch", label: "From launch" },
 ];
@@ -61,7 +86,7 @@ const SECONDS = 60;
 /** Real time: a day lasts this long at 1×; a lone racer's days run faster. */
 const DAY_SECONDS = 0.45;
 const LONE = 0.35;
-/** Full rows, then a tail of smaller ones fading out. */
+/** Full rows, then a tail of smaller ones. */
 const SHOWN = 10;
 const TAIL = 10;
 /** Closer than this counts as level. */
@@ -155,45 +180,63 @@ function legendOf(field: Field, racers: Racer[]) {
  * template's own, counted from the day it was published. Per template
  * divides a group's total by its templates; leaving out the biggest drops
  * each group's top template (for templates, the top one overall). */
-function build(data: TimelineResponse, measure: Measure, field: Field, timeline: Clock, count: Count, biggest: Biggest, from: Start) {
-  const score = (a: { earnedCents: number; newProjects: number }) => (measure === "kickback" ? a.earnedCents : a.newProjects);
-  const dates = data.templates.flatMap((t) => t.activity.filter((a) => score(a) > 0).map((a) => a.date));
+export function buildRace(data: TimelineResponse, measure: Measure, field: Field, timeline: Clock, count: Count, biggest: Biggest, from: Start, payers: PayerChain[] = []) {
   const end = data.sampledAt.slice(0, 10);
-  const start = dates.length ? dates.reduce((a, b) => (a < b ? a : b)) : end;
+  const deploys = measure === "deployments" || measure === "deployDays";
+  const tracked = (t: TimelineTemplate) => (deploys ? t.deploymentsSince! : data.trackedSince).slice(0, 10);
   const launch = timeline === "launch";
   const perTemplate = count === "per" && field !== "templates";
   const since = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS);
   const pub = (t: TimelineTemplate) => (t.publishedAt ?? t.firstSeenAt).slice(0, 10);
 
-  // From launch, only templates published after collection began, so none
-  // is missing its first days.
-  const entrants = launch ? data.templates.filter((t) => t.publishedAt && t.publishedAt.slice(0, 10) >= start) : data.templates;
+  // An older template joins at its actual age when activity was recorded.
+  // Only a missing publish date prevents us from placing it on the launch clock.
+  const entrants = data.templates.filter((t) => (!launch || t.publishedAt) && (!deploys || t.deploymentsSince));
+  const scores = new Map(entrants.map((t) => [t.templateId, [] as { date: string; value: number }[]]));
+  if (measure === "payers" || measure === "returns") {
+    for (const payer of payers) {
+      const invoice = measure === "payers" ? payer.firstAt : payer.secondAt;
+      if (invoice) scores.get(payer.templateId)?.push({ date: invoice.slice(0, 10), value: 1 });
+    }
+  } else {
+    for (const t of entrants) {
+      for (const a of t.activity) {
+        const value = measure === "kickback" ? a.earnedCents : measure === "projects" ? a.newProjects : a.newDeployments;
+        if (value) scores.get(t.templateId)!.push({ date: a.date, value: measure === "deployDays" ? 1 : value });
+      }
+    }
+  }
   const days: string[] = [];
   if (launch) {
     const oldest = Math.max(1, ...entrants.map((t) => since(pub(t), end)));
     for (let i = 0; i <= oldest + 1; i++) days.push(`Day ${Math.max(0, i - 1)}`);
   } else {
-    for (let d = Date.parse(start) - DAY_MS; d <= Date.parse(end); d += DAY_MS) days.push(new Date(d).toISOString().slice(0, 10));
+    const finish = Date.parse(end);
+    const start = timeline === "recent" ? finish - 29 * DAY_MS
+      : [...scores.values()].flat().reduce((first, a) => Math.min(first, Date.parse(a.date)), finish);
+    for (let d = start - DAY_MS; d <= finish; d += DAY_MS) days.push(new Date(d).toISOString().slice(0, 10));
   }
   const last = days.length - 1;
   const at = new Map(days.map((d, i) => [d, i]));
   const indexOf = (t: TimelineTemplate, date: string) =>
     launch ? Math.min(last, 1 + Math.max(0, since(pub(t), date))) : at.get(date);
 
-  // The last day each template has lived through: from launch its own age,
-  // on the calendar the end; and the first, the day it was published.
+  // Unobserved days before tracking aren't zeroes in a per-template average.
   const lastDay = (t: TimelineTemplate) => (launch ? indexOf(t, end)! : last);
-  const firstDay = (t: TimelineTemplate) => (launch ? 0 : (at.get(pub(t)) ?? 0));
+  const firstDay = (t: TimelineTemplate) => launch ? indexOf(t, tracked(t))! : Math.max(at.get(pub(t)) ?? 0, at.get(tracked(t)) ?? 0);
   // Each template's running total, its payouts spread as they are shown but
   // never past its own last day.
+  const spreadDays = timeline === "recent" ? 1 : measure === "kickback" ? 7 : measure === "projects" ? 3 : 1;
   const cumOf = new Map<TimelineTemplate, number[]>();
   for (const t of entrants) {
     const daily = new Array<number>(days.length).fill(0);
-    for (const a of t.activity) {
+    for (const a of scores.get(t.templateId)!) {
+      if (a.date > end) continue;
       const i = indexOf(t, a.date);
-      if (i != null) daily[i] += score(a);
+      // Index zero is the empty starting frame, even when it has older scores.
+      if (i != null && i > 0) daily[i] += a.value;
     }
-    const own = spread(daily.slice(0, lastDay(t) + 1), measure === "kickback" ? 7 : 3);
+    const own = spread(daily.slice(0, lastDay(t) + 1), spreadDays);
     const cum = days.map((_, d) => own[Math.min(d, own.length - 1)]);
     for (let i = 1; i < own.length; i++) cum[i] += cum[i - 1];
     for (let i = own.length; i < cum.length; i++) cum[i] = cum[own.length - 1];
@@ -242,15 +285,21 @@ function build(data: TimelineResponse, measure: Measure, field: Field, timeline:
       return { cum, age: oldest, note: field === "templates" ? `${oldest - 1} days old` : `to day ${oldest - 1}`, n: members.length };
     }
     if (members.length < MIN_GROUP) return null;
+    const histories = members.map((t) => ({ first: firstDay(t), last: lastDay(t), cum: cumOf.get(t)! }));
     const cum = new Array<number>(days.length).fill(0);
     let stop = last;
     for (let d = 1; d < days.length; d++) {
-      const live = members.filter((t) => firstDay(t) <= d && d <= lastDay(t));
-      if (launch && live.length < MIN_GROUP) {
+      const oldEnough = histories.filter((h) => d <= h.last);
+      if (launch && oldEnough.length < MIN_GROUP) {
         stop = d - 1;
         break;
       }
-      const gain = live.reduce((s, t) => s + cumOf.get(t)![d] - cumOf.get(t)![d - 1], 0);
+      const live = oldEnough.filter((h) => h.first <= d);
+      if (launch && live.length < MIN_GROUP) {
+        cum[d] = cum[d - 1];
+        continue;
+      }
+      const gain = live.reduce((s, h) => s + h.cum[d] - h.cum[d - 1], 0);
       cum[d] = cum[d - 1] + (live.length ? gain / live.length : 0);
     }
     for (let d = stop + 1; d < days.length; d++) cum[d] = cum[stop];
@@ -271,22 +320,23 @@ function build(data: TimelineResponse, measure: Measure, field: Field, timeline:
     r.first = r.cum.findIndex((v) => v > 0);
   }
   const scoring = list.filter((r) => r.first >= 0);
-  // Board full: the early stretch (one template paid until August, nothing
-  // in a launch's first days) is a few bars and the odd payment, no race.
-  // Start on the first day the board's top rows are all taken; what came
-  // before is the head start they line up with.
+  // Board full shouldn't wait for a whole cohort whose early days are
+  // missing. By its first recorded score the other races may be over.
+  // The recent window opens on a scored day, never on a date before the window.
+  let cut = timeline === "recent" ? 1 : 0;
   if (from === "full") {
-    const need = Math.min(SHOWN, scoring.length);
+    const starters = launch ? scoring.filter((r) => groups.get(r.id)!.members.some((t) => pub(t) >= tracked(t))) : scoring;
+    const need = Math.min(SHOWN, starters.length || 1);
     const full = days.findIndex((_, d) => scoring.filter((r) => r.cum[d] > 0).length >= need);
-    const cut = Math.max(0, full - 1);
-    if (cut > 0) {
-      days.splice(0, cut);
-      for (const r of [...scoring, all]) {
-        r.cum = r.cum.slice(cut);
-        r.tan = r.tan.slice(cut);
-        r.first -= cut;
-        if (r.age != null) r.age -= cut;
-      }
+    cut = Math.max(cut, timeline === "recent" ? Math.min(full, last - 1) : full - 1);
+  }
+  if (cut > 0) {
+    days.splice(0, cut);
+    for (const r of [...scoring, all]) {
+      r.cum = r.cum.slice(cut);
+      r.tan = r.tan.slice(cut);
+      r.first -= cut;
+      if (r.age != null) r.age -= cut;
     }
   }
   if (field === "templates") {
@@ -345,7 +395,7 @@ function build(data: TimelineResponse, measure: Measure, field: Field, timeline:
   const inPlay = (d: number) =>
     scoring.filter((r) => (launch ? (r.age ?? 0) >= d + 1 : r.cum[Math.min(d + 1, days.length - 1)] > 0)).length;
   const even = smooth(days.map((_, d) => (inPlay(d) <= 1 ? LONE : 1)));
-  return { days, racers: scoring, all, ranks, leader, tookLead, weight, clock, even, launch, per: perTemplate, leftOut, legend: legendOf(field, scoring) };
+  return { days, racers: scoring, all, ranks, leader, tookLead, weight, clock, even, launch, per: perTemplate, leftOut, spreadDays, legend: legendOf(field, scoring) };
 }
 
 /** Kickback lands in monthly invoice lumps, new projects in bursts: shown as
@@ -398,17 +448,22 @@ function smooth(xs: number[]) {
 const flapMonth = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });
 
 export function RaceBoard({ data }: { data: TimelineResponse }) {
-  const [measure, setMeasure] = useState<Measure>("kickback");
+  const [measure, setMeasure] = useState<Measure>("projects");
   const [field, setField] = useState<Field>("templates");
-  const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
-  const [clock, setClock] = useState<Clock>("calendar");
+  const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(2);
+  const [clock, setClock] = useState<Clock>("recent");
   const [count, setCount] = useState<Count>("total");
   const [biggest, setBiggest] = useState<Biggest>("kept");
   const [pace, setPace] = useState<Pace>("eventful");
   const [start, setStart] = useState<Start>("full");
+  const metric = MEASURES.find((m) => m.key === measure)!;
+  const needsPayers = measure === "payers" || measure === "returns";
+  // The payout response always includes whole payer histories, even for 30 days.
+  const invoices = useQuery({ ...payoutHistoryQuery(30), enabled: needsPayers });
+  const payers = needsPayers ? invoices.data?.payers : undefined;
   const race = useMemo(
-    () => build(data, measure, field, clock, count, biggest, start),
-    [data, measure, field, clock, count, biggest, start],
+    () => buildRace(data, measure, field, clock, count, biggest, start, payers),
+    [data, measure, field, clock, count, biggest, start, payers],
   );
   const span = race.days.length - 1;
 
@@ -529,12 +584,14 @@ export function RaceBoard({ data }: { data: TimelineResponse }) {
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b border-border px-4 pt-4 pb-3 sm:px-6">
           <div className="space-y-1">
             <div className="text-xs font-semibold tracking-[0.18em] text-muted-foreground uppercase">
-              {MEASURES.find((m) => m.key === measure)!.board}
+              {metric.board}
               {race.per && " per template"}
             </div>
             <div className="text-xs text-muted-foreground">
               {race.launch ? (
                 "Counted from each one's publish day"
+              ) : clock === "recent" ? (
+                <>Last 30 days through {fmtDay(data.sampledAt)}</>
               ) : (
                 <>
                   Day <span className="tabular-nums">{day}</span> of <span className="tabular-nums">{span}</span>
@@ -555,15 +612,49 @@ export function RaceBoard({ data }: { data: TimelineResponse }) {
           </div>
         </div>
 
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-3 sm:px-6">
+          <Button size="sm" disabled={!race.racers.length} onClick={toggle} aria-label={playing ? "Pause" : t >= span ? "Run again" : "Play"}>
+            {playing ? <Pause /> : t >= span ? <RotateCcw /> : <Play />}
+            {playing ? "Pause" : t >= span ? "Run again" : "Play"}
+          </Button>
+          <div className="flex gap-0.5" role="group" aria-label="Speed">
+            {SPEEDS.map((s) => (
+              <Button key={s} size="xs" variant={speed === s ? "secondary" : "ghost"} aria-pressed={speed === s} onClick={() => setSpeed(s)}>
+                <span className="tabular-nums">{s}×</span>
+              </Button>
+            ))}
+          </div>
+          <input
+            type="range"
+            disabled={!race.racers.length}
+            min={0}
+            max={span}
+            step="any"
+            value={t}
+            aria-label="Day of the race"
+            aria-valuetext={race.days[day]}
+            onChange={(e) => {
+              setPlaying(false);
+              setT(Number(e.target.value));
+            }}
+            className="race-scrub min-w-40 flex-1"
+          />
+          <span className="text-xs text-muted-foreground tabular-nums">{race.days[day]}</span>
+        </div>
+
         <ol
-          aria-hidden
+          aria-hidden={race.racers.length > 0}
           // Clipped, so racers parked past the cut never sit over the controls.
           className="relative mx-4 my-3 overflow-clip [--row:3.5rem] [--tail:1.75rem] sm:mx-6 sm:[--row:2.75rem] sm:[--tail:1.625rem]"
           // Room for the whole field from the gate, so nothing below jumps.
           style={{ height: `calc(var(--row) * ${Math.max(1, full)} + var(--tail) * ${tail})` }}
         >
           {standing.length === 0 && (
-            <li className="absolute inset-0 flex items-center text-sm text-muted-foreground">At the gate.</li>
+            <li className="absolute inset-0 flex items-center gap-2 text-sm text-muted-foreground" aria-live="polite">
+              {needsPayers && invoices.isPending ? "Loading invoices…" : needsPayers && !payers && invoices.isError ? (
+                <>Couldn’t load invoices. <Button size="xs" onClick={() => invoices.refetch()}>Retry</Button></>
+              ) : race.racers.length ? "At the gate." : "No scores for these settings."}
+            </li>
           )}
           {field_.map(({ r, v }, rank) => {
             const out = rank >= SHOWN + TAIL;
@@ -574,22 +665,19 @@ export function RaceBoard({ data }: { data: TimelineResponse }) {
             const stamp =
               lastLead >= 0 && race.leader[lastLead] === r.id && rank === 0
                 ? "New leader"
-                : field === "templates" && day - r.first >= 0 && day - r.first < LINGER
-                  ? measure === "kickback"
-                    ? "First kickback"
-                    : "First project"
+                : clock !== "recent" && field === "templates" && day - r.first >= 0 && day - r.first < LINGER
+                  ? metric.stamp
                   : null;
             return (
               <li
                 key={r.id}
                 className={cn(
                   "race-row absolute inset-x-0 top-0 grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-border/60 sm:grid-cols-[2.25rem_minmax(8rem,15rem)_minmax(0,1fr)_7.5rem]",
-                  small ? "h-(--tail) border-border/30" : "h-(--row) max-sm:content-center max-sm:gap-y-1",
+                  small ? "h-(--tail) border-border/30 text-muted-foreground" : "h-(--row) max-sm:content-center max-sm:gap-y-1",
                 )}
                 style={{
                   transform: `translateY(calc(${yOf(rank)}))`,
-                  // The tail thins out the further down it goes.
-                  opacity: out ? 0 : small ? 0.75 - ((rank - SHOWN) / TAIL) * 0.5 : 1,
+                  opacity: out ? 0 : 1,
                 }}
               >
                 <span className={cn("text-right text-muted-foreground tabular-nums", small ? "text-xs" : "text-sm")}>{rank + 1}</span>
@@ -633,71 +721,36 @@ export function RaceBoard({ data }: { data: TimelineResponse }) {
           })}
         </ol>
 
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border px-4 py-3 sm:px-6">
-          <Button size="sm" onClick={toggle} aria-label={playing ? "Pause" : t >= span ? "Run again" : "Play"}>
-            {playing ? <Pause /> : t >= span ? <RotateCcw /> : <Play />}
-            {playing ? "Pause" : t >= span ? "Run again" : "Play"}
-          </Button>
-          <div className="flex gap-0.5" role="group" aria-label="Speed">
-            {SPEEDS.map((s) => (
-              <Button key={s} size="xs" variant={speed === s ? "secondary" : "ghost"} aria-pressed={speed === s} onClick={() => setSpeed(s)}>
-                <span className="tabular-nums">{s}×</span>
-              </Button>
-            ))}
-          </div>
-          <input
-            type="range"
-            min={0}
-            max={span}
-            step="any"
-            value={t}
-            aria-label="Day of the race"
-            aria-valuetext={race.days[day]}
-            onChange={(e) => {
-              setPlaying(false);
-              setT(Number(e.target.value));
-            }}
-            className="race-scrub min-w-40 flex-1"
-          />
-          <span className="text-xs text-muted-foreground tabular-nums">{race.days[day]}</span>
-        </div>
         <Legend keys={race.legend} />
       </div>
 
       <p className="sr-only" aria-live="polite">
-        {playing ? "" : `${race.days[day]}: ${standingsText || "nothing yet"}.`}
+        {playing || !race.racers.length ? "" : `${race.days[day]}: ${standingsText || "nothing yet"}.`}
       </p>
 
       <p className="max-w-[72ch] text-xs text-muted-foreground">
-        Each bar is a running total and the longest leads.{" "}
-        {start === "full" && "The race starts once ten racers have scored; what they had by then is their head start. "}
-        {measure === "kickback"
-          ? "A payout is spread over the week after it lands, so bars grow rather than leap. "
-          : "Each day's new projects are spread over the next three days. "}
+        {metric.note}{" "}
+        {race.spreadDays > 1 && `Each day's gains are spread over ${race.spreadDays} days. `}
+        {start === "full" && "The race starts with up to ten racers on the board. Their earlier scores give them a head start. "}
         {pace === "real"
           ? "Every day takes the same time, a little less while only one racer is in play. "
           : "Days when places change run slowly, days when nothing moves pass quickly. "}
-        {measure === "projects" &&
-          "New projects counts every project other users made from a template (its Total Projects on Railway, the New and Projects columns on Templates), whether or not it is still up. "}
+        {clock === "launch" && "Only recorded activity counts. Older templates can be missing their first days. "}
         {clock === "launch"
           ? race.per
-            ? "From launch, every template starts on its publish day, and each day a group's bar adds what its templates that old added that day, on average, so young templates count for the days they have had; a bar stops where fewer than five of its templates are that old. "
-            : "From launch, every template starts on its publish day, so the young ones race the old on equal footing; a bar stops where its templates run out of days. "
+            ? "Each day adds the average gain for templates tracked at that age. At least five must have data for the day to count. "
+            : "Day 0 is each template's publish day. A bar stops when its templates run out of days. "
           : race.per
-            ? "Per template, each day a group's bar adds what its templates published by then added that day, on average, so a big group doesn't win on numbers; groups of older templates have still had longer to collect, which From launch evens out. "
+            ? "Each day adds the average gain across templates tracked in the group that day. "
             : field === "weeks"
               ? "Templates grouped by the week they were published, coloured by month. "
-              : measure === "kickback"
-                ? "Kickback goes back to the first payout in May. "
-                : "The count starts when collection began in August. "}
+              : null}
         {race.per && "Groups under five templates sit out. "}
         {biggest === "out" &&
           race.leftOut.length > 0 &&
           (field === "templates"
             ? `${race.leftOut[0]} is left out. `
             : `Each group's biggest is left out (${race.leftOut.join(", ")}). `)}
-        {!(clock === "launch" && (race.per || field === "templates") && biggest === "out") &&
-          "For the fairest race: From launch, Per template, Biggest left out."}
       </p>
     </div>
   );

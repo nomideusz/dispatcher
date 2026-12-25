@@ -51,6 +51,20 @@ function dueTimes(job: Job, from: number, to: number) {
   return due;
 }
 
+/** A check that found approved drafts but no free slot until retryAt. */
+export const waitsForSlot = (run: AutoRun) => run.job === "publish" && run.status === "idle" && run.retryAt != null;
+
+/** What a job's card shows (runs are newest first). Publishing is checked every
+ * few hours: its last real run stays on the card, and a newer check that found
+ * drafts waiting says when they go out. */
+export function latest(runs: AutoRun[], key: string) {
+  const own = runs.filter((r) => r.job === key);
+  if (key !== "publish") return { last: own[0], waiting: undefined };
+  return { last: own.find((r) => r.status !== "idle") ?? own[0], waiting: own[0] && waitsForSlot(own[0]) ? own[0] : undefined };
+}
+/** The slot freed a while ago and no publish run has started since. */
+export const isOverdue = (run: AutoRun, now: number) => now - Date.parse(run.retryAt!) > 15 * MINUTE;
+
 export const nextRun = (job: Job, now: number) => dueTimes(job, now, now + 8 * DAY)[0] ?? null;
 
 export type Gap = { job: Job; due: number };

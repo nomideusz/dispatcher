@@ -12,7 +12,7 @@ export interface AutoRun {
   /** limit: stopped by the Claude usage limit, resumes at retryAt.
    * deferred: put off until retryAt without starting. skipped: could not
    * start (a login, the lock). idle: checked, nothing to do (publish keeps
-   * only its latest). */
+   * only its latest; with retryAt, approved drafts wait for a slot then). */
   status: "running" | "ok" | "failed" | "timeout" | "limit" | "deferred" | "skipped" | "idle";
   exitCode: number | null;
   startedAt: string;

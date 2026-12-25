@@ -78,6 +78,27 @@ run publish limited ok 0
 grep -q 'no approved drafts' "$HOME/output"
 test ! -e "$HOME/codex"
 
+# The slot check tells the page what waits and until when, and prints only its own line.
+cp "$auto/approved.py" "$HOME/approved.saved"
+echo 'print("publish-at @1798215266 approved and waiting: one, two; no slot until 12-25 16:13 UTC")' > "$auto/approved.py"
+: > "$HOME/records"
+run next ok ok 0
+test "$(wc -l < "$HOME/output")" = 1
+grep -q '^publish-at @1798215266 approved' "$HOME/output"
+grep -q -- "--retry-at $(date -d @1798215266 -Is) --summary Waiting for a slot: one, two\. .*-publish idle$" "$HOME/records"
+echo 'print("none nothing approved is waiting")' > "$auto/approved.py"
+run next ok ok 0
+grep -q -- '--summary nothing approved is waiting .*-publish idle$' "$HOME/records"
+: > "$HOME/records"
+echo 'print("now approved and waiting: one; 1 slot(s) free")' > "$auto/approved.py"
+run next ok ok 0
+test ! -s "$HOME/records"
+touch "$HOME/offline"
+echo 'print("publish-at @1798215266 approved and waiting: one; no slot until x")' > "$auto/approved.py"
+run next ok ok 0
+grep -q '^publish-at' "$HOME/output"
+rm -f "$HOME/offline"; mv "$HOME/approved.saved" "$auto/approved.py"
+
 # A failed backup keeps the original session and the hp retry protocol.
 run build limited expired 76
 grep -q '^retry-at @[0-9]' "$HOME/output"

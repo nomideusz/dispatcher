@@ -22,7 +22,8 @@ type AutoRun struct {
 	// Status: running, ok, failed, timeout, limit (stopped by the Claude usage
 	// limit, resumes at RetryAt), deferred (put off until RetryAt without
 	// starting), skipped (could not start: a login or the lock) or idle
-	// (checked and found nothing to do; publish keeps only its latest).
+	// (checked and found nothing to do; publish keeps only its latest, and
+	// RetryAt is then when a slot frees for the approved drafts that wait).
 	Status    string     `json:"status"`
 	ExitCode  *int       `json:"exitCode"`
 	StartedAt time.Time  `json:"startedAt"`

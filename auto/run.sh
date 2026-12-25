@@ -5,7 +5,8 @@
 #   ping      answer "ok" (hp uses it to see whether the machine is up)
 #   idle      "idle" when nobody is logged in at the desk and no Claude session runs
 #   next      when publishing is next due (approved.py --next): hp asks after a build or
-#             publish run and sets a one-off timer for the moment the next slot frees
+#             publish run and sets a one-off timer for the moment the next slot frees. Also
+#             posts what waits, and until when, to the Automation page
 #   doctor    which logins the jobs can use right now (includes a short Codex request)
 #   status    the latest report of each job
 #   resend    post the runs Dispatcher never received (any later post that gets through does too)
@@ -154,7 +155,21 @@ limit_probe() {
 
 case "$JOB" in
   ping) echo ok; exit 0 ;;
-  next) cd "$TEMPLATES" && python3 -I "$AUTO/approved.py" --next; exit 0 ;;
+  next)
+    line=$(cd "$TEMPLATES" && python3 -I "$AUTO/approved.py" --next | tr -d '\r')
+    [ -z "$line" ] || echo "$line"
+    # Tell the Automation page what waits and until when: nothing runs before the slot frees, so
+    # it would hear nothing. Dispatcher keeps only the latest such check.
+    now=$(date -Is)
+    case "$line" in
+      publish-at\ @*)
+        at=${line#publish-at @}; at=${at%% *}
+        dirs=${line#*approved and waiting: }
+        post_run --started "$now" --ended "$now" --retry-at "$(date -d "@$at" -Is)" \
+          --summary "Waiting for a slot: ${dirs%%; no slot*}." "$(date +%F-%H%M)-publish" idle 2>/dev/null ;;
+      none\ *) post_run --started "$now" --ended "$now" --summary "${line#none }" "$(date +%F-%H%M)-publish" idle 2>/dev/null ;;
+    esac
+    exit 0 ;;
   idle)
     if desk_session; then echo "busy: someone is logged in"
     elif [ "$(others)" -gt 0 ]; then echo "busy: a Claude session is running"

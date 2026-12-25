@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import remarkGfm from "remark-gfm";
 import { DOCKET, Fig, PageHeader, Section, useHashFollow, useUrlState } from "~/components/page";
 import { Skeleton } from "~/components/ui/skeleton";
-import { diedSilently, type Gap, isOneOff, isProblem, JOBS, jobLabel, missingRuns, nextRun, schedule } from "~/lib/auto-jobs";
+import { diedSilently, type Gap, isOneOff, isOverdue, isProblem, JOBS, jobLabel, latest, missingRuns, nextRun, schedule, waitsForSlot } from "~/lib/auto-jobs";
 import { fmtAgo, fmtNum } from "~/lib/format";
 import { cn } from "~/lib/utils";
 import { type AutoNeed, type AutoRun, autoRunQuery, autoRunsQuery } from "~/queries/auto";
@@ -83,7 +83,7 @@ export default function AutomationPage() {
 
   return (
     <main className="viz shell space-y-6 py-6">
-      <PageHeader title="Automation" sub="What the unattended jobs on pop-os did, and what they need from you. Times are your local time." />
+      <PageHeader title="Automation" sub="What the unattended jobs did, and what they need from you. Times are your local time." />
 
       {query.isError && (
         <p role="alert" className="text-sm text-(--viz-critical)">
@@ -94,7 +94,8 @@ export default function AutomationPage() {
       {!query.isError && (
         <div className={cn(DOCKET, "grid-cols-2 lg:grid-cols-3 xl:grid-cols-6")}>
           {JOBS.map((j) => {
-            const last = runs.find((r) => r.job === j.key);
+            const { last, waiting } = latest(runs, j.key);
+            const overdue = waiting && isOverdue(waiting, now);
             const s = last && statusOf(last, now);
             const next = nextRun(j, now);
             const owed = last?.retryAt && (last.status === "limit" || last.status === "deferred");
@@ -118,9 +119,14 @@ export default function AutomationPage() {
                 )}
                 {owed ? (
                   <p className="text-xs text-(--viz-caution)">Resumes {shortDayClock.format(new Date(last.retryAt!))}</p>
+                ) : waiting ? (
+                  <p className={cn("text-xs", overdue && "text-(--viz-caution)")}>
+                    {overdue ? "Was due" : "Next"} {shortDayClock.format(new Date(waiting.retryAt!))}
+                  </p>
                 ) : (
                   next && <p className="text-xs">Next {shortDayClock.format(next)}</p>
                 )}
+                {waiting && <p className="text-xs break-words">{waiting.summary}</p>}
                 <p className="text-xs text-muted-foreground max-sm:hidden">{j.what}</p>
               </div>
             );
@@ -133,7 +139,7 @@ export default function AutomationPage() {
       <Section
         id="runs"
         title="Runs"
-        text="Newest first. Open a run for its report and log. A scheduled run that left no trace is listed as missing. Publishing is also checked every 6 hours, and a check that finds nothing to publish isn't listed."
+        text="Newest first. Open a run for its report and log. A scheduled run that left no trace is listed as missing. Publishing is also checked every 6 hours, and only the latest check that found nothing to publish yet is listed."
       >
         <div className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
           <Choices
@@ -191,7 +197,11 @@ export default function AutomationPage() {
 const runLink = (id: string, days: number) => `?${days === DAYS[0] ? "" : `days=${days}&`}run=${id}#${id}`;
 
 const statusOf = (run: AutoRun, now: number) =>
-  diedSilently(run, now) ? { label: "Never ended", className: "text-(--viz-critical)" } : (STATUS[run.status] ?? STATUS.failed);
+  diedSilently(run, now)
+    ? { label: "Never ended", className: "text-(--viz-critical)" }
+    : waitsForSlot(run)
+      ? { label: "Waiting", className: "text-muted-foreground" }
+      : (STATUS[run.status] ?? STATUS.failed);
 
 function Choices({
   label,

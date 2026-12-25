@@ -1,7 +1,7 @@
 #!/bin/bash
 # Unattended Dispatcher jobs on this machine. hp starts them over SSH with a key that can
 # run nothing else (authorized_keys: command="…/auto/run.sh"), so the job name arrives in
-# SSH_ORIGINAL_COMMAND; by hand: auto/run.sh JOB.
+# SSH_ORIGINAL_COMMAND; by hand: auto/run.sh JOB. On Windows (Git Bash) win/ starts them.
 #   ping      answer "ok" (hp uses it to see whether the machine is up)
 #   idle      "idle" when nobody is logged in at the desk and no Claude session runs
 #   next      when publishing is next due (approved.py --next): hp asks after a build or
@@ -30,7 +30,21 @@ TEMPLATES="$HOME/dev/railway-templates"
 STATE="$HOME/.local/state/dispatcher-auto"
 mkdir -p "$STATE/logs" "$AUTO/reports"
 
+WINPATH=$PATH
 export PATH="$HOME/.local/bin:$HOME/go/bin:$HOME/.local/share/fnm:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin"
+WINDOWS=0
+if [ "$(uname -o)" = Msys ]; then
+  WINDOWS=1
+  # python3 there is the Microsoft Store's stub. A real one goes in ~/bin, because Claude's Bash
+  # tool drops what is added to PATH here and uses a login shell's, where ~/bin comes first.
+  if [ ! -e "$HOME/bin/python3" ]; then
+    mkdir -p "$HOME/bin"
+    printf '#!/bin/bash\nexec python -X utf8 "$@"\n' > "$HOME/bin/python3"
+  fi
+  # railway.exe itself: Python can't start npm's shim.
+  RAILWAY_BIN="$(cygpath "$LOCALAPPDATA")/Programs/node/node_modules/@railway/cli/bin"
+  PATH="$HOME/bin:$RAILWAY_BIN:$HOME/go/bin:$HOME/.local/bin:$WINPATH"
+fi
 command -v fnm >/dev/null 2>&1 && eval "$(fnm env --shell bash 2>/dev/null)"
 # Logins that work with nobody at the desk, if the owner keeps any (their file, mode 600):
 # CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`, GH_TOKEN for gh and git.
@@ -105,6 +119,8 @@ limit_reset() {
   now=$(date +%s)
   when=$(printf '%s' "$line" | sed -nE 's/.*resets? (at )?([^()]*[0-9][^()]*).*/\2/Ip' | tr -d ',' | sed 's/ *$//')
   tz=$(printf '%s' "$line" | sed -nE 's/.*\(([A-Za-z_]+\/[A-Za-z_\/+-]+|UTC)\).*/\1/p')
+  # Git Bash has no zone files and would read any zone as GMT. Claude names the machine's own.
+  [ -e "/usr/share/zoneinfo/$tz" ] || tz=""
   if [ -n "$when" ]; then
     if [ -n "$tz" ]; then t=$(TZ="$tz" date -d "$when" +%s 2>/dev/null); else t=$(date -d "$when" +%s 2>/dev/null); fi
   fi
@@ -205,8 +221,18 @@ record() { # STATUS [EXIT_CODE] [RETRY_EPOCH] [SUMMARY]
 }
 
 # Read the owed session under the lock: a previous run can finish on Codex while we wait.
-exec 9>"$STATE/lock"
-if ! flock -w "$WAIT" 9; then
+take_lock() {
+  local answer=""
+  if [ "$WINDOWS" = 1 ]; then
+    coproc LOCK { exec python3 -I "$AUTO/win/lock.py" "$STATE/lock" "$WAIT"; }
+    read -r answer <&"${LOCK[0]}"
+    [ "${answer%$'\r'}" = locked ]
+  else
+    exec 9>"$STATE/lock"
+    flock -w "$WAIT" 9
+  fi
+}
+if ! take_lock; then
   say "$JOB skipped: another job holds the lock"; record skipped 75 "" "Skipped: another job held the lock for $((WAIT / 60)) minutes."; exit 75
 fi
 
@@ -271,6 +297,10 @@ if [ "$JOB" = scout ]; then
 The finds file is $finds."
 fi
 
+if [ "$WINDOWS" = 1 ]; then
+  extra="$extra
+This run is on the owner's Windows laptop, in Git Bash. \`python3\` and \`~/go/bin/dispatcherctl\` work as written. Before a Python script that calls \`railway\` (deploy-draft.py, canary.py), run \`export PATH=\"$RAILWAY_BIN:\$PATH\"\` in the same command. The memory note windows-template-tooling has the other traps. The battery lasts seconds, so commit and push small steps."
+fi
 if ! gh_ok; then
   extra="$extra
 \`gh\` can't be used in this run: its token sits in the desktop keyring, which stays locked until the owner logs in at the desk, and a timer started this machine. The token is not dead, so don't report it as invalid and don't tell the owner to run \`gh auth login\`. Read GitHub through public pages instead, and say in one line that gh was locked."
@@ -288,7 +318,7 @@ $when The report must cover the whole job, including what you did before the sto
     args=(--resume "$sid")
     say "resuming $JOB session $sid on $MODEL (limit $LIMIT)"
   else
-    sid=$(cat /proc/sys/kernel/random/uuid)
+    sid=$(python3 -I -c 'import uuid; print(uuid.uuid4(), end="")')
     prompt="$(cat "$BRIEF")$extra
 
 $when"
@@ -301,9 +331,10 @@ $when"
   export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0
   record running
   deadline=$((SECONDS + budget))
+  # The prompt goes in on stdin: Git Bash rewrites what looks like a path in an argument.
   timeout --signal=TERM --kill-after=120 "$LIMIT" \
-    claude -p "$prompt" "${args[@]}" --model "$MODEL" --permission-mode bypassPermissions --output-format text \
-    > "$report.tmp" 2> "$log.claude"
+    claude -p "${args[@]}" --model "$MODEL" --permission-mode bypassPermissions --output-format text \
+    <<<"$prompt" > "$report.tmp" 2> "$log.claude"
   rc=$?
   if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ]; then
     # Match only this invocation's output, never our own messages in the job log.
@@ -318,10 +349,12 @@ $when"
 }
 
 run_codex() {
-  local remaining progress="" prior memory="$HOME/.claude/projects/${REPO//\//-}/memory"
+  local remaining progress="" prior project=$REPO memory
+  [ "$WINDOWS" = 0 ] || project=$(cygpath -m "$REPO")
+  memory="$HOME/.claude/projects/${project//[:\/]/-}/memory"
   local opts=(--ephemeral --sandbox workspace-write -c sandbox_workspace_write.network_access=true)
   local result
-  if ! codex_login_stored; then fallback_error="Codex unavailable. Check installation and login on pop-os."; return 1; fi
+  if ! codex_login_stored; then fallback_error="Codex unavailable. Check installation and login on $(hostname)."; return 1; fi
   if [ "$NEEDS_GH" = 1 ]; then
     opts+=(--add-dir "$TEMPLATES")
     [ ! -d "$memory" ] || opts+=(--add-dir "$memory")
@@ -360,7 +393,7 @@ EOF
     mv "$report.codex" "$report.tmp" && return 0
   fi
   rm -f "$report.codex"
-  if [ "${result[1]}" -eq 0 ]; then fallback_error="Codex login expired. Sign in again on pop-os."
+  if [ "${result[1]}" -eq 0 ]; then fallback_error="Codex login expired. Sign in again on $(hostname)."
   elif [ "${result[0]}" -eq 124 ]; then fallback_error="Codex ran out of time."
   else fallback_error="Codex did not deliver a report (exit ${result[0]})."; fi
   return 1

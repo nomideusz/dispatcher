@@ -1,0 +1,66 @@
+#!/bin/bash
+# The Windows counterpart of hp/dispatcher-auto: Task Scheduler (tasks.ps1) starts it in the
+# owner's session, where the logins work, and it runs one job on this same machine.
+#   dispatcher-auto JOB    any job of ../run.sh; publish-at-slot is the publish run set for a slot
+# What it did goes to ~/.local/state/dispatcher-auto/logs/scheduler.log.
+set -u
+unset SSH_ORIGINAL_COMMAND
+JOB="${1:?usage: dispatcher-auto JOB}"
+case "$JOB" in publish-at-*) JOB=publish ;; esac
+here="$(cd "$(dirname "$0")" && pwd)"
+RUN="$here/../run.sh"
+STATE="$HOME/.local/state/dispatcher-auto"
+mkdir -p "$STATE/logs"
+# Task Scheduler hands over console handles that can't be used: tee and every program Python
+# starts fail on them.
+exec </dev/null >>"$STATE/logs/scheduler.log" 2>&1
+log() { echo "$(date '+%F %T') $*"; }
+once() { # NAME EPOCH: run NAME once at EPOCH; replaces the task NAME set before
+  local at=$2 now
+  now=$(date +%s)
+  [ "$at" -gt $((now + 60)) ] || at=$((now + 60))
+  if powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$here/tasks.ps1")" -Once "$1" -At "$at" >/dev/null 2>&1; then
+    log "$1 set for $(date -d "@$at" '+%F %H:%M')"
+  else
+    log "could not set $1 for $(date -d "@$at" '+%F %H:%M')"
+  fi
+}
+# Act on run.sh's "next" line: 0 means publish now; otherwise a task is set, or nothing is due.
+schedule() {
+  local line at
+  line=$(bash "$RUN" next 2>/dev/null | tr -d '\r')
+  log "publish: ${line:-no answer from the slot check}"
+  case "$line" in
+    now\ *) return 0 ;;
+    publish-at\ @*) at=${line#publish-at @}; once publish-at-slot "${at%% *}" ;;
+  esac
+  return 1
+}
+after_publish() { # EXIT_CODE
+  schedule || return 0
+  # 75: another job held the lock. Anything else still due waits for the 6-hourly check.
+  [ "$1" -ne 75 ] || once publish-at-slot $(($(date +%s) + 900))
+}
+
+if [ "$JOB" = publish ]; then schedule || exit 0; fi
+log "$JOB started"
+out=$(mktemp)
+bash "$RUN" "$JOB" | tee "$out"
+rc=${PIPESTATUS[0]}
+log "$JOB ended with $rc"
+if [ "$rc" -eq 76 ]; then # the Claude usage limit: come back when run.sh says
+  at=$(sed -n 's/^retry-at @\([0-9][0-9]*\).*$/\1/p' "$out" | tail -1)
+  once "${JOB%-retry}-retry" "${at:-$(($(date +%s) + 3600))}"
+else
+  case "$JOB" in
+    build | build-retry)
+      if schedule; then
+        bash "$RUN" publish; publish_rc=$?
+        log "publish ended with $publish_rc"
+        after_publish "$publish_rc"
+      fi ;;
+    publish | publish-retry) after_publish "$rc" ;;
+  esac
+fi
+rm -f "$out"
+exit "$rc"

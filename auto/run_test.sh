@@ -1,5 +1,5 @@
 #!/bin/bash
-# Linux integration tests. Only the fake HOME and CLI stubs below see jobs.
+# Integration tests, for Linux and Git Bash. Only the fake HOME and CLI stubs below see jobs.
 set -euo pipefail
 runner="$(cd "$(dirname "$0")" && pwd)/run.sh"
 root=$(mktemp -d)
@@ -10,6 +10,7 @@ auto="$HOME/dev/apps/dispatcher/auto"
 state="$HOME/.local/state/dispatcher-auto"
 bin="$HOME/.local/bin"
 mkdir -p "$bin" "$HOME/go/bin" "$auto/jobs/once" "$state" "$HOME/dev/railway-templates"
+cp -r "$(dirname "$runner")/win" "$auto/"
 for job in monitor build publish scout once/demo; do echo "brief for $job" > "$auto/jobs/$job.md"; done
 echo 'print("no approved drafts"); exit(1)' > "$auto/approved.py"
 cat > "$HOME/go/bin/dispatcherctl" <<'STUB'

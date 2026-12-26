@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { Findings } from "~/components/findings";
 import { PageHeader, Section, useHashFollow } from "~/components/page";
-import { buildStrategy, CatalogTiers, Cohorts, EarlyRead, NewProjectsByWeek, IdleTemplates, LaunchEvidence, StrategyDocket, Trend } from "~/components/strategy";
+import { buildStrategy, CatalogTiers, Cohorts, Concentration, EarlyRead, NewProjectsByWeek, IdleTemplates, LaunchEvidence, PaidBySize, StrategyDocket, Trend } from "~/components/strategy";
 import { Payers } from "~/components/payers";
 import { TemplateFunnel } from "~/components/template-funnel";
 import { TemplateScatter } from "~/components/template-scatter";
@@ -87,8 +87,9 @@ export default function Patterns() {
           >
             <div className="grid gap-x-8 gap-y-8 xl:grid-cols-2">
               <Cohorts model={model} />
-              <NewProjectsByWeek data={data} />
+              <PaidBySize data={data} />
             </div>
+            <NewProjectsByWeek data={data} />
             <LaunchEvidence model={model} />
             <EarlyRead verdicts={verdicts.data} />
           </Section>
@@ -130,6 +131,9 @@ export default function Patterns() {
             text="Every template in exactly one row."
           >
             <CatalogTiers data={data} />
+            <div className="pt-4">
+              <Concentration data={data} model={model} />
+            </div>
             <div id="idle" className="scroll-mt-4 lg:scroll-mt-20">
               <IdleTemplates data={data} />
             </div>

@@ -1,7 +1,7 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from "recharts";
-import { cursor, Key, shareTop, Tip, tick } from "~/components/chart-kit";
+import { cursor, GROUPS, groupOf, Key, shareTop, Tip, tick } from "~/components/chart-kit";
 import { Disclosure, DOCKET, DocketCell, Fig, Section } from "~/components/page";
 import { ChartContainer } from "~/components/ui/chart";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableMeter, TableRow, TableRowHead, useSort } from "~/components/ui/table";
@@ -32,6 +32,13 @@ const MIN_LINE_DAYS = 14;
 const MIN_BATCH = 10;
 /** Shorter collection gaps don't move a weekly figure. */
 const NOTABLE_GAP = 2 * DAY;
+/** The size chart runs this far; past it only the oldest templates are left. */
+const SIZE_DAYS = 90;
+/** A size's line stops once fewer templates than this are that old: past
+ * that one payer moves it 7+ points. */
+const MIN_SIZE = 15;
+/** The concentration chart marks these ranks. */
+const TOP_MARKS = [5, 10, 20];
 /** The week-of-life chart runs this far. */
 const LIFE_WEEKS = 12;
 /** A week's point needs this many templates that old: under it one hit
@@ -313,7 +320,6 @@ export function Trend({ data, model }: { data: TimelineResponse; model: Strategy
   const last = weeks[weeks.length - 1];
   const lastWholeWeek = [...weeks].reverse().find((w) => w.projectsPaid != null);
   const top = templates.reduce((a, b) => (inUse(b) > inUse(a) ? b : a));
-  const lifetime = [...data.points].reverse().find((p) => p.lifetimeCents != null && p.projects != null);
   const longGaps = data.gaps.filter((g) => Date.parse(g.to) - Date.parse(g.from) >= NOTABLE_GAP);
   const axis = { dataKey: "week", ...tick, tickMargin: 6, minTickGap: 36, tickFormatter: fmtDay };
   const sync = { data: weeks, syncId: "strategy", margin: { top: 6, right: 4, left: 0, bottom: 0 } };
@@ -466,12 +472,6 @@ export function Trend({ data, model }: { data: TimelineResponse; model: Strategy
         )}
       </div>
 
-      {lifetime && (
-        <p className="max-w-[80ch] text-sm text-muted-foreground">
-          Since the first template: <Fig>{fmtUsd(lifetime.lifetimeCents! / 100)}</Fig> kickback in all, <Fig>{fmtUsd(lifetime.lifetimeCents! / 100 / lifetime.published)}</Fig>{" "}
-          per template published, from <Fig>{fmtNum(lifetime.projects!)}</Fig> projects.
-        </p>
-      )}
       <Disclosure label="How these are counted">
         <p>
           As on Money, the last 30 days include today in UTC and the 29 dates before it. The comparison ends at the same time of day.
@@ -498,7 +498,131 @@ export function Trend({ data, model }: { data: TimelineResponse; model: Strategy
           )}
         </p>
       </Disclosure>
+      <SinceStart data={data} />
     </Section>
+  );
+}
+
+/** Everything so far, day by day from the first template: the kickback in
+ * all, the catalog that earned it, the projects made from it, and what
+ * each template has brought on average. Four charts, not one with two
+ * scales: dollars and counts don't share an axis. */
+function SinceStart({ data }: { data: TimelineResponse }) {
+  const { points, templates } = data;
+  const paidOn = templates.flatMap((t) => (t.firstPaidAt ? [t.firstPaidAt.slice(0, 10)] : [])).sort();
+  // Both totals only grow, so a day without a reading (a collection gap)
+  // carries the last one instead of breaking the line.
+  let kickback: number | null = null;
+  let projectsSoFar: number | null = null;
+  let paid = 0;
+  const all = points.map((p) => {
+    if (p.lifetimeCents != null) kickback = p.lifetimeCents / 100;
+    if (p.projects != null) projectsSoFar = p.projects;
+    while (paid < paidOn.length && paidOn[paid] <= p.date) paid++;
+    return {
+      day: p.date,
+      kickback,
+      published: p.published,
+      paid,
+      projects: projectsSoFar,
+      perTemplate: kickback != null && p.published > 0 ? kickback / p.published : null,
+    };
+  });
+  if (all.length === 0) return null;
+  // The first template sat alone for two months (5 May to 9 Jul 2026), a
+  // flat stretch that squeezes the rest into a third of each chart. Start
+  // where a second one went up; the totals carry what came before.
+  const second = all.findIndex((d) => d.published >= 2);
+  const days = second > 0 ? all.slice(second) : all;
+  const last = days[days.length - 1];
+  const monthAgoDay = iso(utc(last.day) - 30 * DAY);
+  const monthAgo = [...days].reverse().find((d) => d.day <= monthAgoDay) ?? days[0];
+  const firstProjects = days.find((d) => d.projects != null);
+  const kickbackNow = last.kickback ?? 0;
+  const projects = last.projects ?? 0;
+  const axis = { dataKey: "day", ...tick, tickMargin: 6, minTickGap: 36, tickFormatter: fmtDay };
+  const sync = { data: days, syncId: "since-start", margin: { top: 6, right: 4, left: 0, bottom: 0 } };
+  const dayTitle = (l: string | number) => fmtDay(String(l));
+  const delta = (now: number | null, then: number | null, fmt: (v: number) => string) =>
+    now != null && then != null ? (
+      <>
+        <Fig>{fmt(now - then)}</Fig> in 30 days
+      </>
+    ) : undefined;
+
+  return (
+    <section className="space-y-2 pt-4">
+      <h3 className="text-base font-semibold">Since publishing began</h3>
+      <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-4">
+        <Panel title="Kickback in all" figure={fmtUsd(kickbackNow)} note={delta(last.kickback, monthAgo.kickback, signedUsd)}>
+          <AreaChart {...sync} aria-label="Kickback earned in all, day by day since the first template">
+            <CartesianGrid vertical={false} />
+            <XAxis {...axis} />
+            <YAxis width={44} {...tick} tickCount={3} tickFormatter={fmtUsdTick} />
+            <Tooltip isAnimationActive={false} cursor={cursor} content={(p) => <Tip {...p} swatch="fill" title={dayTitle} format={fmtUsd} />} />
+            <Area name="Kickback in all" type="stepAfter" dataKey="kickback" stroke="var(--chart-1)" strokeWidth={2} fill="var(--chart-1)" fillOpacity={0.15} isAnimationActive={false} />
+          </AreaChart>
+        </Panel>
+
+        <Panel
+          title="Templates"
+          keyItems={[
+            { label: "Published", color: "var(--chart-other)", line: true, value: fmtNum(last.published) },
+            { label: "Have ever paid", color: "var(--chart-1)", line: true, value: fmtNum(last.paid) },
+          ]}
+        >
+          <LineChart {...sync} aria-label="Templates published and templates that have ever paid, day by day">
+            <CartesianGrid vertical={false} />
+            <XAxis {...axis} />
+            <YAxis width={44} {...tick} tickCount={3} allowDecimals={false} />
+            <Tooltip isAnimationActive={false} cursor={cursor} content={(p) => <Tip {...p} title={dayTitle} format={fmtNum} />} />
+            <Line name="Published" type="stepAfter" dataKey="published" stroke="var(--chart-other)" strokeWidth={2} dot={false} isAnimationActive={false} />
+            <Line name="Have ever paid" type="stepAfter" dataKey="paid" stroke="var(--chart-1)" strokeWidth={2} dot={false} isAnimationActive={false} />
+          </LineChart>
+        </Panel>
+
+        <Panel title="Projects" figure={fmtNum(projects)} note={delta(last.projects, monthAgo.projects, signedNum)}>
+          <LineChart {...sync} aria-label="Projects made from the templates in all, day by day since tracking began">
+            <CartesianGrid vertical={false} />
+            <XAxis {...axis} />
+            <YAxis width={44} {...tick} tickCount={3} allowDecimals={false} />
+            <Tooltip isAnimationActive={false} cursor={cursor} content={(p) => <Tip {...p} title={dayTitle} format={fmtNum} />} />
+            <Line name="Projects" type="stepAfter" dataKey="projects" stroke="var(--chart-1)" strokeWidth={2} dot={false} isAnimationActive={false} />
+          </LineChart>
+        </Panel>
+
+        <Panel
+          title="Kickback per template"
+          figure={last.perTemplate == null ? "—" : fmtUsd(last.perTemplate)}
+          note={
+            projects > 0 ? (
+              <>
+                on average; <Fig>{fmtUsd(kickbackNow / projects)}</Fig> per project
+              </>
+            ) : undefined
+          }
+        >
+          <LineChart {...sync} aria-label="Kickback in all divided by templates published, day by day">
+            <CartesianGrid vertical={false} />
+            <XAxis {...axis} />
+            <YAxis width={44} {...tick} tickCount={3} tickFormatter={fmtUsdTick} />
+            <Tooltip isAnimationActive={false} cursor={cursor} content={(p) => <Tip {...p} title={dayTitle} format={fmtUsd} />} />
+            <Line name="Per template" type="stepAfter" dataKey="perTemplate" stroke="var(--chart-1)" strokeWidth={2} dot={false} isAnimationActive={false} />
+          </LineChart>
+        </Panel>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Kickback per template rising means the catalog earns faster than it grows; falling means new templates are joining faster than they pay.
+      </p>
+      <Disclosure label="How the totals are counted">
+        <p>
+          Kickback in all is what Railway has credited the published templates, withdrawn or not.
+          {days[0] !== all[0] &&
+            ` The charts start on ${fmtDay(days[0].day)}, when a second template went up; the first had been up alone since ${fmtDay(all[0].day)} and earned ${fmtUsd(days[0].kickback ?? 0)}, which the totals include.`}
+          {firstProjects && ` Projects start on ${fmtDay(firstProjects.day)}, when tracking began, at Railway's own count to that day.`}
+        </p>
+      </Disclosure>
+    </section>
   );
 }
 
@@ -570,6 +694,98 @@ export function Cohorts({ model }: { model: StrategyModel }) {
             </>
           )}
           {" "}A first invoice can take a month to arrive, so almost nothing shows before day 15.
+        </p>
+      </Disclosure>
+    </section>
+  );
+}
+
+/** How soon a new template starts paying, by size. */
+export function PaidBySize({ data }: { data: TimelineResponse }) {
+  const curve = useMemo(() => {
+    const now = Date.parse(data.sampledAt);
+    const byGroup = GROUPS.map((_, g) =>
+      paidCurve(data.templates.filter((t) => groupOf(t) === g).flatMap((t) => lifeOf(t, now) ?? []), SIZE_DAYS, MIN_SIZE),
+    );
+    return byGroup[0]
+      .map((_, day) => {
+        const row: Record<string, number | null> = { day };
+        byGroup.forEach((c, g) => {
+          row[`g${g}`] = c[day].share;
+          row[`n${g}`] = c[day].n;
+        });
+        return row;
+      })
+      .filter((r) => GROUPS.some((_, g) => r[`g${g}`] != null));
+  }, [data]);
+  const last = curve.length ? (curve[curve.length - 1].day as number) : 0;
+  const reach = (g: number) => [...curve].reverse().find((r) => r[`g${g}`] != null);
+  // Each line runs as far as its own size has 15 templates that old, so the
+  // key reads every size at the furthest day all of them reach: read at its
+  // own last day, an older size would look better for being older.
+  const ends = GROUPS.map((_, g) => reach(g)?.day as number | undefined).filter((d): d is number => d != null);
+  const checkpoint = ends.length ? Math.min(...ends) : null;
+  const at = checkpoint == null ? undefined : curve.find((r) => r.day === checkpoint);
+  return (
+    <section className="min-w-0 space-y-2">
+      <h3 className="text-base font-semibold">How soon a new one pays, by size</h3>
+      <Key
+        items={GROUPS.map((g, i) => {
+          const v = at?.[`g${i}`];
+          return {
+            label: g.label,
+            color: g.color,
+            line: true,
+            value: v != null ? (
+              <>
+                {pct(v)}
+                <span className="font-sans font-normal text-muted-foreground"> by day {checkpoint}</span>
+              </>
+            ) : undefined,
+          };
+        })}
+      />
+      <ChartContainer config={{}} className="aspect-auto h-56 w-full lg:h-64">
+        <LineChart aria-label="Share of templates paid within days of publishing, by size" data={curve} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
+          <CartesianGrid vertical={false} />
+          <XAxis
+            dataKey="day"
+            type="number"
+            domain={[0, last]}
+            ticks={Array.from({ length: Math.floor(last / 15) + 1 }, (_, i) => i * 15)}
+            {...tick}
+            tickMargin={6}
+            tickFormatter={(d) => `Day ${d}`}
+          />
+          <YAxis width={44} {...tick} tickCount={4} domain={[0, shareTop]} tickFormatter={pct} />
+          <Tooltip
+            isAnimationActive={false}
+            cursor={cursor}
+            content={(p) => (
+              <Tip
+                {...p}
+                title={(l) => `Day ${l} after publishing`}
+                format={(v, k) => `${pct(v)} paid · of ${p.payload?.[0]?.payload?.[`n${k.slice(1)}`]}`}
+              />
+            )}
+          />
+          {checkpoint != null && checkpoint < last && <ReferenceLine x={checkpoint} stroke="var(--border)" strokeDasharray="3 3" />}
+          {GROUPS.map((g, i) => (
+            <Line key={g.label} name={g.label} type="stepAfter" dataKey={`g${i}`} stroke={g.color} strokeWidth={2} dot={false} isAnimationActive={false} />
+          ))}
+        </LineChart>
+      </ChartContainer>
+      <p className="text-xs text-muted-foreground">
+        Share of templates of each size that have paid anything by each day after publishing. Where a line flattens, waiting longer doesn&apos;t help.
+      </p>
+      <Disclosure label="How this is counted">
+        <p>
+          Young templates count for the days they&apos;ve been live. A line stops where fewer than {MIN_SIZE} of its size are that old, so sizes with more old templates run further.
+          {checkpoint != null && (
+            <>
+              {" "}The key reads day <Fig>{checkpoint}</Fig>, the furthest every line reaches, so the sizes compare at the same age.
+            </>
+          )}
         </p>
       </Disclosure>
     </section>
@@ -915,6 +1131,68 @@ export function NewProjectsByWeek({ data }: { data: TimelineResponse }) {
           A few hits set the averages, so they stay in the tooltip.
         </p>
       </Disclosure>
+    </section>
+  );
+}
+
+/** How much of the month's kickback rides on the top templates: the share
+ * the top N earn between them, N from 1 to every earner. Shares are of the
+ * workspace total, as in the docket, so kickback from outside the current
+ * catalog keeps the line short of 100%. */
+export function Concentration({ data, model }: { data: TimelineResponse; model: StrategyModel }) {
+  const name = shortNames(data.templates.map((t) => t.name));
+  const ranked = data.templates.filter((t) => earned30(t) > 0).sort((a, b) => earned30(b) - earned30(a));
+  const { total } = model;
+  if (ranked.length < 2 || total <= 0) return null;
+  let cum = 0;
+  const rows = ranked.map((t, i) => {
+    cum += earned30(t);
+    return { rank: i + 1, share: cum / total, name: name(t.name), earned: earned30(t) };
+  });
+  const at = (n: number) => rows[Math.min(n, rows.length) - 1].share;
+  const half = rows.find((r) => r.share >= 0.5)?.rank;
+  const marks = TOP_MARKS.filter((n) => n < rows.length);
+  return (
+    <section className="min-w-0 space-y-2">
+      <h3 className="text-base font-semibold">How much rides on the top few</h3>
+      <Key
+        items={[1, ...marks].map((n) => ({
+          label: n === 1 ? `Top 1 (${rows[0].name})` : `Top ${n}`,
+          color: "var(--chart-1)",
+          value: pct(at(n)),
+        }))}
+      />
+      <ChartContainer config={{}} className="aspect-auto h-48 w-full">
+        <AreaChart data={rows} margin={{ top: 6, right: 8, left: 0, bottom: 0 }} aria-label="Share of the month's kickback earned by the top templates, by rank">
+          <CartesianGrid vertical={false} />
+          <XAxis dataKey="rank" type="number" domain={[1, rows.length]} ticks={[1, ...marks, rows.length]} {...tick} tickMargin={6} />
+          <YAxis width={44} {...tick} domain={[0, 1]} ticks={[0, 0.25, 0.5, 0.75, 1]} tickFormatter={pct} />
+          <Tooltip
+            isAnimationActive={false}
+            cursor={cursor}
+            content={(p) => (
+              <Tip
+                {...p}
+                swatch="fill"
+                title={(l) => `Top ${l}`}
+                format={(v) => {
+                  const r = p.payload?.[0]?.payload as (typeof rows)[number] | undefined;
+                  return r ? `${pct(v)} · #${r.rank} ${r.name} ${fmtUsd(r.earned)}` : pct(v);
+                }}
+              />
+            )}
+          />
+          {marks.map((n) => (
+            <ReferenceLine key={n} x={n} stroke="var(--border)" strokeDasharray="3 3" />
+          ))}
+          <Area name="Share of kickback" type="stepAfter" dataKey="share" stroke="var(--chart-1)" strokeWidth={2} fill="var(--chart-1)" fillOpacity={0.15} isAnimationActive={false} />
+        </AreaChart>
+      </ChartContainer>
+      <p className="text-xs text-muted-foreground">
+        The {fmtNum(ranked.length)} templates that earned in the last 30 days, biggest first, and the share of the month&apos;s kickback the top ones
+        earn between them.
+        {half != null && <> Half of it comes from the top <Fig>{fmtNum(half)}</Fig>, so a health or upgrade slip on one of those moves the month.</>}
+      </p>
     </section>
   );
 }

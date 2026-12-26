@@ -4,6 +4,7 @@ import { Findings } from "~/components/findings";
 import { PageHeader, Section, useHashFollow } from "~/components/page";
 import { buildStrategy, CatalogTiers, Cohorts, Concentration, EarlyRead, NewProjectsByWeek, IdleTemplates, LaunchEvidence, PaidBySize, StrategyDocket, Trend } from "~/components/strategy";
 import { Payers } from "~/components/payers";
+import { TemplatePaths } from "~/components/template-paths";
 import { TemplateFunnel } from "~/components/template-funnel";
 import { TemplateScatter } from "~/components/template-scatter";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
@@ -89,6 +90,7 @@ export default function Patterns() {
               <Cohorts model={model} />
               <PaidBySize data={data} />
             </div>
+            <TemplatePaths data={data} />
             <NewProjectsByWeek data={data} />
             <LaunchEvidence model={model} />
             <EarlyRead verdicts={verdicts.data} />

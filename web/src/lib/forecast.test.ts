@@ -8,7 +8,7 @@ const chain = (bills: number[], patch: Partial<PayerChain> = {}): PayerChain => 
   name: "test", templateName: "Example", templateId: "a", rank: 1,
   status: bills.length === 1 ? "new" : "returning", gaps: [],
   firstAt: "2026-10-15", secondAt: null, lastAt: "2026-11-15", nextDueAt: "2026-12-15",
-  invoiceCents: bills, invoices: bills.length, lastCents: bills.at(-1)!,
+  invoiceCents: bills, invoiceAt: bills.map(() => "2026-11-15"), invoices: bills.length, lastCents: bills.at(-1)!,
   totalCents: bills.reduce((s, v) => s + v, 0), ...patch,
 });
 

@@ -115,6 +115,8 @@ export interface PayerChain {
   lastCents: number;
   /** Oldest first, without entries for missed cycles. */
   invoiceCents: number[];
+  /** When each of those was billed, in the same order. */
+  invoiceAt: string[];
   status: "new" | "returning" | "skipped" | "lapsed";
 }
 

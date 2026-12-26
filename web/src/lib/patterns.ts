@@ -69,6 +69,28 @@ export function deploymentFrequency(data: TimelineResponse) {
   return groups;
 }
 
+/** A template's kickback so far at the end of each day of its life, day 0
+ * the day it was published; null for days before we tracked it, whose
+ * earnings are known only as a sum. */
+export function kickbackPath(t: TimelineTemplate, data: TimelineResponse): (number | null)[] {
+  if (!t.publishedAt) return [];
+  const start = utc(t.publishedAt);
+  const age = Math.floor((utc(data.sampledAt) - start) / DAY);
+  const tracked = Math.max(0, Math.floor((utc(t.firstSeenAt) - start) / DAY));
+  const daily = Array<number>(age + 1).fill(0);
+  let sum = 0;
+  for (const a of t.activity) {
+    daily[Math.min(age, Math.max(0, (utc(a.date) - start) / DAY))] += a.earnedCents;
+    sum += a.earnedCents;
+  }
+  // What it had earned when tracking began: its lifetime less every rise since.
+  let cents = Math.max(0, t.lifetimeCents - sum);
+  return daily.map((d, day) => {
+    cents += d;
+    return day < tracked ? null : cents / 100;
+  });
+}
+
 export function invoiceRevenue(rows: PayoutTemplateTotal[]) {
   let first = 0;
   let repeat = 0;

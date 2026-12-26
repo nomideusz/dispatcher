@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { buildStrategy, tiersOf } from "~/components/strategy";
 import type { TimelineResponse, TimelineTemplate } from "~/queries/analytics";
 import type { PayerChain, PayoutTemplateTotal } from "~/queries/payouts";
-import { deploymentFrequency, earningsByAge, invoiceRevenue, patternsTimeline } from "./patterns";
+import { deploymentFrequency, earningsByAge, invoiceRevenue, kickbackPath, patternsTimeline } from "./patterns";
 
 const template = (changes: Partial<TimelineTemplate> = {}) => ({
   templateId: "a",
@@ -91,4 +91,12 @@ test("Unmatched payments stay outside first and repeat invoices", () => {
   const rows = [{ templateId: "a", cents: 100, firstInvoiceCents: 60 },
     { templateId: "untracked", cents: 25, firstInvoiceCents: 25 }] as PayoutTemplateTotal[];
   assert.deepEqual(invoiceRevenue(rows), { first: 60, repeat: 40, unmatched: 25 });
+});
+
+test("A template's path starts when tracking did, at what it had earned by then", () => {
+  const data = timeline([]);
+  data.sampledAt = "2026-09-05T12:00:00Z";
+  const old = template({ publishedAt: "2026-08-24T10:00:00Z", firstSeenAt: "2026-08-26T09:00:00Z", lifetimeCents: 900, activity: [day("2026-08-27", 300), day("2026-09-05", 100)] });
+  assert.deepEqual(kickbackPath(old, data), [null, null, 5, 8, 8, 8, 8, 8, 8, 8, 8, 8, 9]);
+  assert.deepEqual(kickbackPath(template({ publishedAt: "2026-09-04T10:00:00Z", firstSeenAt: "2026-09-04T11:00:00Z", lifetimeCents: 0 }), data), [0, 0]);
 });

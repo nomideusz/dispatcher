@@ -186,6 +186,8 @@ type payerChain struct {
 	LastCents    int64      `json:"lastCents"`
 	// Completed invoices, oldest first. Skipped cycles have no entry.
 	InvoiceCents []int64 `json:"invoiceCents"`
+	// InvoiceAt is when each of those was billed, in the same order.
+	InvoiceAt []time.Time `json:"invoiceAt"`
 	// Gaps lists the skipped cycles the payer came back from, each as how
 	// many invoices were paid before it.
 	Gaps []int `json:"gaps"`
@@ -675,13 +677,14 @@ func chainPayers(templateID, name string, invs []invoice, now time.Time) []payer
 			}
 		}
 		if best == nil {
-			chains = append(chains, &payerChain{TemplateID: templateID, TemplateName: name, FirstAt: inv.Start, LastAt: inv.Start, Invoices: 1, InvoiceCents: []int64{inv.Cents}, TotalCents: inv.Cents, LastCents: inv.Cents, Gaps: []int{}, firstEarliest: inv.Earliest, lastEarliest: inv.Earliest})
+			chains = append(chains, &payerChain{TemplateID: templateID, TemplateName: name, FirstAt: inv.Start, LastAt: inv.Start, Invoices: 1, InvoiceCents: []int64{inv.Cents}, InvoiceAt: []time.Time{inv.Start}, TotalCents: inv.Cents, LastCents: inv.Cents, Gaps: []int{}, firstEarliest: inv.Earliest, lastEarliest: inv.Earliest})
 			continue
 		}
 		if best.Invoices == 1 {
 			best.SecondAt = &inv.Start
 		}
 		best.InvoiceCents = append(best.InvoiceCents, inv.Cents)
+		best.InvoiceAt = append(best.InvoiceAt, inv.Start)
 		best.LastAt, best.Invoices, best.TotalCents, best.LastCents, best.lastEarliest = inv.Start, best.Invoices+1, best.TotalCents+inv.Cents, inv.Cents, inv.Earliest
 	}
 	chains = joinSkipped(chains)
@@ -743,6 +746,7 @@ func joinSkipped(chains []*payerChain) []*payerChain {
 			best.SecondAt = &c.FirstAt
 		}
 		best.InvoiceCents = append(best.InvoiceCents, c.InvoiceCents...)
+		best.InvoiceAt = append(best.InvoiceAt, c.InvoiceAt...)
 		best.Invoices += c.Invoices
 		best.TotalCents += c.TotalCents
 		best.LastAt, best.LastCents, best.lastEarliest = c.LastAt, c.LastCents, c.lastEarliest

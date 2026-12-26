@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { Fragment, useState } from "react";
 import { DOCKET, DocketCell, Fig, Section } from "~/components/page";
+import { SearchMap } from "~/components/search-map";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableMeter, TableRow, TableRowHead, TableSortHead } from "~/components/ui/table";
@@ -122,6 +123,23 @@ export function MarketSearch() {
           keywords with demand where we&apos;re not top 3
         </DocketCell>
       </div>
+
+      <Section
+        id="map"
+        title="Where a climb would pay"
+        text="Every keyword by our best position, left to right, and the recent projects behind it, bottom to top."
+      >
+        <SearchMap
+          keywords={all}
+          worth={worth}
+          onOpen={(query) => {
+            setView("all");
+            setNeedle(query);
+            setOpen(query);
+            document.getElementById("keywords")?.scrollIntoView({ block: "start" });
+          }}
+        />
+      </Section>
 
       <Section
         id="keywords"

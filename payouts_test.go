@@ -360,7 +360,7 @@ func TestChainPayersJoinsAcrossOneSkippedCycle(t *testing.T) {
 
 	c := chainPayers("t", "T", []invoice{first, second, back, next}, now)
 	if len(c) != 1 || c[0].Status != "returning" || c[0].Invoices != 4 || c[0].TotalCents != 243 || c[0].LastCents != 95 ||
-		fmt.Sprint(c[0].InvoiceCents) != "[50 8 90 95]" || fmt.Sprint(c[0].Gaps) != "[2]" || !c[0].FirstAt.Equal(first.Start) || c[0].SecondAt == nil || !c[0].SecondAt.Equal(second.Start) || !c[0].NextDueAt.Equal(at("2026-12-10 09:00")) {
+		fmt.Sprint(c[0].InvoiceCents) != "[50 8 90 95]" || len(c[0].InvoiceAt) != 4 || !c[0].InvoiceAt[0].Equal(c[0].FirstAt) || !c[0].InvoiceAt[1].Equal(*c[0].SecondAt) || !c[0].InvoiceAt[3].Equal(c[0].LastAt) || fmt.Sprint(c[0].Gaps) != "[2]" || !c[0].FirstAt.Equal(first.Start) || c[0].SecondAt == nil || !c[0].SecondAt.Equal(second.Start) || !c[0].NextDueAt.Equal(at("2026-12-10 09:00")) {
 		t.Errorf("one skipped cycle should stay one payer: %+v", c)
 	}
 	if c := chainPayers("t", "T", []invoice{second, back, next}, now); len(c) != 1 || c[0].SecondAt == nil || !c[0].SecondAt.Equal(back.Start) {

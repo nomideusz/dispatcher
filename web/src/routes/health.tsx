@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { HealthDetail } from "~/components/health-detail";
+import { HealthGrid } from "~/components/health-grid";
 import { HealthRecoveries } from "~/components/health-recoveries";
 import { HealthTrend } from "~/components/health-trend";
 import { type FixableRow, FixableTable } from "~/components/health-fixable";
@@ -113,6 +114,14 @@ export default function Health() {
             text={`How many templates sat under ${HEALTH_FLOOR}% each day, and how many of those earn. A drop across many templates at once shows here before it shows one row at a time.`}
           >
             <HealthTrend templates={data.templates} series={series.data} />
+          </Section>
+
+          <Section
+            id="together"
+            title="Which falls came together"
+            text="Day by day, in the order templates fell. Falls lined up on one day point to Railway or a shared image; a fall in one row alone points to that template."
+          >
+            <HealthGrid templates={data.templates} series={series.data} />
           </Section>
 
           <Section

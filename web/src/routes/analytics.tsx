@@ -8,6 +8,7 @@ import { DOCKET, DocketCell, Fig, PageHeader, Section, useHashFollow } from "~/c
 import { behindTemplateCount } from "~/components/upgrade-queue";
 import { AutoWithdraw } from "~/components/auto-withdraw-dialog";
 import { Forecast } from "~/components/forecast";
+import { MonthChange } from "~/components/month-change";
 import { PayoutHistory } from "~/components/payout-history";
 import { ReferralEarnings } from "~/components/referrals";
 import { Button } from "~/components/ui/button";
@@ -82,6 +83,16 @@ export default function Money() {
               </CardContent>
             </Card>
           </Section>
+
+          {payouts.data && (
+            <Section
+              id="change"
+              title="What changed the month"
+              text="The last 30 days of invoices against the 30 before, and what payers did in between. The range above doesn’t change it."
+            >
+              <MonthChange payers={payouts.data.payers} sampledAt={data.sampledAt} />
+            </Section>
+          )}
 
           {payouts.data && (
             <Section

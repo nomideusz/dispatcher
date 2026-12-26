@@ -351,9 +351,101 @@ def fmt_fill(fill):
     return "> 1 yr" if fill > 365 else "< 1d" if fill < 1 else f"{js_round(fill)}d"
 
 
+# How the health fit names what took points (healthfit.go), in the order shown.
+CAUSES = {
+    "newDown": "new projects failing",
+    "redeploy": "redeploys failing",
+    "wentDown": "counted deploys going down",
+    "removed": "healthy deploys deleted or asleep",
+    "expired": "healthy deploys turning 31 days old",
+}
+LIKELY = 0.5  # a cause or a deploy's state under this is unknown
+
+
+def fit_summary(fit, now):
+    """One template's health fit, cut to what a line needs: how many counted
+    deploys are down and when those were likely made, the new projects each
+    target takes, and the points lost over the stretch by likely cause."""
+    if not fit:
+        return None
+    made = defaultdict(int)
+    for d in fit["deploys"]:
+        if d["down"] >= LIKELY:
+            made[d["madeAt"][:10]] += 1
+    since = (now - timedelta(days=WATCH_DAYS)).isoformat()[:19]
+    lost = defaultdict(int)
+    for m in fit["moves"]:
+        if m["to"] < m["from"] and m["at"] >= since:
+            known = m["cause"] in CAUSES and m["chance"] >= LIKELY
+            lost[m["cause"] if known else "unknown"] += js_round(m["from"] - m["to"])
+    return {
+        "counted": fit["counted"],
+        "down": fit["down"],
+        "certain": fit["certain"],
+        "failRate": fit["failRate"],
+        "toFloor": fit["toFloor"],
+        "toFull": fit["toFull"],
+        "made": sorted(made.items(), key=lambda x: (-x[1], x[0])),
+        "lost": dict(lost),
+    }
+
+
+def need(n):
+    """New healthy projects a target takes, and how long at today's pace."""
+    count = f"{n['low']}-{n['high']}" if n["high"] > n["low"] else str(n["projects"])
+    return f"{count} healthy new" + (f" (~{fmt_fill(n['days'])})" if n["days"] is not None else " (too slow at this pace)")
+
+
+def fit_note(t):
+    """What the score is made of and the way back, as on the Health page. All of
+    it is worked out from hourly readings, since Railway shows no state per
+    deploy."""
+    f = t.get("fit")
+    if not f or not f["down"]:
+        return ""
+    note = f"\n        {f['down']} of {f['counted']} counted deploys down"
+    if f["certain"] < LIKELY:
+        note += " (a guess, other counts read the same)"
+    if f["made"]:
+        days = [d[5:] + (f" ({n})" if n > 1 else "") for d, n in f["made"][:3]]
+        note += f", likely made {', '.join(days)}" + (" and other days" if len(f["made"]) > 3 else "")
+    # Days, not hours: one made on the fix day may be from before it.
+    if t.get("fixedOn") and f["made"]:
+        after = sum(n for d, n in f["made"] if d > t["fixedOn"])
+        note += f"; {after or 'none'} of those after the fix day"
+    floor = f["toFloor"]
+    if floor:
+        note += f"; {HEALTH_FLOOR}%: {need(floor)}"
+        if floor["days"] is not None and floor["chance"] is not None:
+            chance = "under 1%" if floor["chance"] < 0.01 else f"{floor['chance']:.0%}"
+            note += f", {chance} likely if new deploys keep failing at {f['failRate']:.0%}"
+    if f["toFull"]:
+        note += f"; 100%: {need(f['toFull'])}"
+    # A sleeping instance's swings would count as points lost every time.
+    if f["lost"] and not sleep_note(t):
+        parts = [f"{f['lost'][c]} {words}" for c, words in CAUSES.items() if c in f["lost"]]
+        if "unknown" in f["lost"]:
+            parts.append(f"{f['lost']['unknown']} can't tell")
+        note += f"\n        lost in {WATCH_DAYS}d: {', '.join(parts)}"
+    return note
+
+
+def show_way_back(low):
+    """Which under-floor templates new projects can still bring back, nearest first."""
+    fits = [(t, t["fit"]["toFloor"]) for t in low if t.get("fit") and t["fit"]["toFloor"]]
+    near = sorted((x for x in fits if x[1]["days"] is not None), key=lambda x: x[1]["days"])
+    if near:
+        print(f"  nearest to {HEALTH_FLOOR}%: " + "; ".join(f"{t['name']} {need(n)}" for t, n in near[:5]))
+    if len(near) < len(fits):
+        print(f"  {len(fits) - len(near)} get too few new projects to reach {HEALTH_FLOOR}% that way: "
+              f"only their failing deploys recovering or being deleted helps, or more projects")
+
+
 def fast_reading(t):
     """Why a fast template is short of 100 and what to do, as on the Health page."""
-    bad = js_round((100 - t["health"]) * SCORED_DEPLOYS / 100)
+    f = t.get("fit")
+    bad = f["down"] if f else js_round((100 - t["health"]) * SCORED_DEPLOYS / 100)
+    of = f["counted"] if f else SCORED_DEPLOYS
     new = t["newProjects"] or 0
     if new >= SCORED_DEPLOYS:
         return (f"{new} new replaced all {SCORED_DEPLOYS} and {bad} of the newest are down: "
@@ -366,8 +458,8 @@ def fast_reading(t):
                 f"new deploys failing, canary a fresh deploy now")
     if t["change"] is not None and t["change"] < 0 and t.get("changeWithout", 0) < 0:
         return (f"lost {-t['changeWithout']} in hours with no new project: deploys already in the score went down or left it, "
-                f"not new deploys; {bad} of {SCORED_DEPLOYS} down, pushed out within ~{fmt_fill(t['fill'])} if new deploys stay healthy")
-    return f"{bad} of {SCORED_DEPLOYS} down, pushed out within ~{fmt_fill(t['fill'])} if new deploys come up healthy"
+                f"not new deploys; {bad} of {of} down, pushed out within ~{fmt_fill(t['fill'])} if new deploys stay healthy")
+    return f"{bad} of {of} down, pushed out within ~{fmt_fill(t['fill'])} if new deploys come up healthy"
 
 
 def behind_templates(upgrades):
@@ -382,8 +474,10 @@ def behind_templates(upgrades):
     return {b: sum(1 for w in worst.values() if w == b) for b in ("patch", "minor", "floating")}
 
 
-def figures(timeline, upgrades, search, candidates, verdicts, health=None):
+def figures(timeline, upgrades, search, candidates, verdicts, health=None, fit=None):
     ts = timeline["templates"]
+    now = datetime.now(timezone.utc)
+    fits = {t["templateId"]: fit_summary(t, now) for t in fit["templates"]} if fit else {}
     by_template = {}
     for u in upgrades:
         if u.get("behind") in ("patch", "minor") or u.get("major"):
@@ -428,6 +522,7 @@ def figures(timeline, upgrades, search, candidates, verdicts, health=None):
                 "newSinceFix": t["fixNewProjects"] if "fixNewProjects" in t else new_since_fix(health, t["templateId"], t["fixedOn"]) if health and t.get("fixedOn") else None,
                 "floorAtFix": health_floor_at(health, t["templateId"], t["fixedOn"]) if t.get("fixedOn") else None,
                 **paces[t["templateId"]],
+                "fit": fits.get(t["templateId"]),
                 "upgrades": sorted({u.get("behind") or "" for u in by_template.get(t["templateId"], [])} - {""})
                 + (["major"] if any(u.get("major") for u in by_template.get(t["templateId"], [])) else []),
             }
@@ -442,6 +537,7 @@ def figures(timeline, upgrades, search, candidates, verdicts, health=None):
                 "fixedOn": t.get("fixedOn") or "",
                 "newSinceFix": t.get("fixNewProjects"),
                 **paces[t["templateId"]],
+                "fit": fits.get(t["templateId"]),
             }
             for t in fixable
         ],
@@ -572,7 +668,7 @@ def show_health(f, last, detail=False):
     for t in fixable:
         print(f"  {t['health']:>3}%  ${t['earned30d']:>7.2f}/30d  {t['name']}  "
               f"{t['newProjects']} new in {WATCH_DAYS}d, to 25: {fmt_fill(t['fill'])}  -> {fast_reading(t)}"
-              + fixable_fix_note(t) + window_note(t) + sleep_note(t))
+              + fixable_fix_note(t) + window_note(t) + sleep_note(t) + fit_note(t))
     if last and "fixable" in last:
         was = {t["name"] for t in last["fixable"]}
         gone = sorted(was - {t["name"] for t in fixable})
@@ -593,9 +689,12 @@ def show_health(f, last, detail=False):
         print(f"  over {FIX_FIRST}: fix before you publish")
     else:
         print(f"  publishing open: the rest have a fix pushed and are waiting on new deploys or a held canary")
+    show_way_back(f["low"])
+    # Those also under Still fixable have their make-up printed there.
+    shown = {t["name"] for t in fixable}
     for t in f["low"] if detail else f["low"][:10]:
         up = f"  upgrades pending: {', '.join(t['upgrades'])}" if t["upgrades"] else ""
-        print(f"  {t['health']:>3}%  ${t['earnedCents'] / 100:>7.2f}/30d  {t['name']}{low_note(t)}{window_note(t)}{sleep_note(t)}{up}")
+        print(f"  {t['health']:>3}%  ${t['earnedCents'] / 100:>7.2f}/30d  {t['name']}{low_note(t)}{window_note(t)}{sleep_note(t)}{up}{fit_note(t) if detail and t['name'] not in shown else ''}")
     if not detail and len(f["low"]) > 10:
         print(f"  … {len(f['low']) - 10} more (--only health lists all)")
     if last:
@@ -905,8 +1004,9 @@ def main():
         "candidates": get("get", "/api/candidates"),
         "verdicts": get("get", "/api/analytics/verdicts"),
         "health": get("get", "/api/analytics/template-health?days=45"),
+        "fit": get("get", "/api/analytics/health-fit"),
     }
-    f = figures(data["timeline"], data["upgrades"], data["search"], data["candidates"], data["verdicts"], data["health"])
+    f = figures(data["timeline"], data["upgrades"], data["search"], data["candidates"], data["verdicts"], data["health"], data["fit"])
     if section:
         # One section compares with the last full check and leaves it in place,
         # so the next routine still reports everything that moved since then.

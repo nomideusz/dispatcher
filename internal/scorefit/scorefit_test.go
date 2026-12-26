@@ -140,6 +140,41 @@ func TestExpectAndChance(t *testing.T) {
 	}
 }
 
+// A redeploy that failed is a likely reading of a fall with no new project,
+// until Railway's count of deployments shows there was none.
+func TestCountOfDeploymentsRulesOutARedeploy(t *testing.T) {
+	redeployed := func(known bool) (sum float64) {
+		f := New(1, 1)
+		var n int64
+		for h := 0; h < 400; h++ {
+			if h%12 == 0 && h < 336 {
+				n++
+			}
+			health, deploys := 100.0, n
+			if h >= 340 {
+				health = 96
+			}
+			s := Sample{T: float64(h), Projects: n, Health: &health}
+			if known {
+				s.Deploys = &deploys
+			}
+			f.Add(s)
+		}
+		for _, h := range f.Best().hs {
+			for _, d := range h.q {
+				if d.down && !d.project {
+					sum += math.Exp(h.lw)
+				}
+			}
+		}
+		return sum
+	}
+	without, with := redeployed(false), redeployed(true)
+	if without < 0.1 || with > without/3 {
+		t.Errorf("a failed redeploy at %.2f without the count, %.2f with it", without, with)
+	}
+}
+
 // Four projects in one hour and three deploys fewer up: the new ones, not ones
 // already counted.
 func TestBurstOfNewProjectsFails(t *testing.T) {

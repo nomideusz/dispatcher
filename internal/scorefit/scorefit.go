@@ -30,6 +30,8 @@ const (
 	picks    = 8    // tries at which deploys a move of several at once hit
 	young    = 48   // hours in which a deploy is likelier to go down
 	flap     = 24   // hours in which a downed deploy is likelier to come back
+	settled  = 30   // hours after which a redeploy shows in Railway's count of deployments
+	unseen   = -2.0 // log weight of a redeploy that count doesn't show: it also falls when projects are deleted
 	dipHours = 48   // hours in which a project taken out of Railway's count can return to it
 )
 
@@ -38,6 +40,9 @@ type Sample struct {
 	T        float64 // hours, any epoch
 	Projects int64
 	Health   *float64
+	// Deploys is Railway's count of every deployment so far, redeploys
+	// included. It is updated about once a day. Nil when it isn't known.
+	Deploys *int64
 }
 
 // deploy is one counted deployment.
@@ -62,6 +67,9 @@ type history struct {
 	// thing that happened, and when the deploy it happened to was made.
 	why   Cause
 	whose float32
+	// redone counts the redeploys supposed since the count of deployments was
+	// last held against them.
+	redone int
 }
 
 // Cause is what happened to a counted deploy.
@@ -97,9 +105,13 @@ type Fit struct {
 	expire   bool // healthy deploys leave at Window
 	projects int64
 	started  bool
-	credit   int64
-	creditAt float32
-	rng      *rand.Rand
+	// deploys and born are Railway's counts when they were last compared.
+	deploys, born int64
+	counted       bool
+	countedAt     float32
+	credit        int64
+	creditAt      float32
+	rng           *rand.Rand
 	// Moves are the readings that changed the score, oldest first.
 	Moves []Move
 	// Missed counts readings no history could explain.
@@ -176,6 +188,10 @@ func (f *Fit) Add(s Sample) {
 		f.hs[i].note(None, 0)
 	}
 	moved := born > 0
+	f.born += born
+	if s.Deploys != nil {
+		f.recount(*s.Deploys)
+	}
 	if f.age() {
 		moved = true
 	}
@@ -198,6 +214,24 @@ func (f *Fit) Add(s Sample) {
 	if was >= 0 && was != f.last {
 		f.Moves = append(f.Moves, f.move(s.T, was, f.last))
 	}
+}
+
+// recount holds the redeploys each history supposes against Railway's count of
+// deployments, when that count is updated or has stood still for long enough:
+// what it rose by past the new projects' own is all there was room for.
+func (f *Fit) recount(deploys int64) {
+	if f.counted && deploys == f.deploys && f.now-f.countedAt < settled {
+		return
+	}
+	if f.counted {
+		room := int(max(0, deploys-f.deploys-int64(f.services)*f.born))
+		for i := range f.hs {
+			f.hs[i].lw += unseen * float64(max(0, f.hs[i].redone-room))
+			f.hs[i].redone = 0
+		}
+		f.trim()
+	}
+	f.counted, f.countedAt, f.deploys, f.born = true, f.now, deploys, 0
 }
 
 // age retires the healthy deploys that reached Window since the last sample,
@@ -266,7 +300,7 @@ func (f *Fit) arrive() {
 			for i := 0; i < f.services; i++ {
 				q = append(q, deploy{born: f.now, downAt: f.now, down: i < down, project: true})
 			}
-			n := history{q: clip(q), lw: h.lw + math.Log(w), left: h.left, stayed: h.stayed, bad: fade * h.bad, good: fade * h.good, why: ArrivedOK, whose: f.now}
+			n := history{q: clip(q), lw: h.lw + math.Log(w), left: h.left, stayed: h.stayed, bad: fade * h.bad, good: fade * h.good, why: ArrivedOK, whose: f.now, redone: h.redone}
 			if down > 0 {
 				n.bad++
 			} else {
@@ -521,7 +555,10 @@ func (f *Fit) apply(h history, e edit, w float64, want int) []history {
 			q, lw = q[min(stale, len(q)):], lw-1
 		}
 		if !bad && pct(score(q)) == want {
-			n := history{q: q, lw: lw, left: h.left, stayed: h.stayed, bad: h.bad, good: h.good, why: h.why, whose: h.whose}
+			n := history{q: q, lw: lw, left: h.left, stayed: h.stayed, bad: h.bad, good: h.good, why: h.why, whose: h.whose, redone: h.redone + e.addDown}
+			if e.addUp == 1 {
+				n.redone++
+			}
 			switch {
 			case h.why == ArrivedBad && e.fall+e.dropUp+e.addDown > 0:
 				// A new project failed and more went with it: still its hour.

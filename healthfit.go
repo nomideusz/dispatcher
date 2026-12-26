@@ -132,6 +132,7 @@ type fitRow struct {
 	Projects   int64
 	Health     *float64
 	Services   int
+	Deploys    *int64
 }
 
 // healthFit reads the samples taken since the last call and serves the reading.
@@ -144,7 +145,7 @@ func (f *healthFitter) healthFit(ctx context.Context, db *gorm.DB) (healthFitRes
 	}
 	var rows []fitRow
 	if err := db.WithContext(ctx).Raw(`
-		SELECT template_id, sampled_at, projects, template_health AS health, services
+		SELECT template_id, sampled_at, projects, template_health AS health, services, total_deployments AS deploys
 		FROM template_snapshots
 		WHERE status = 'PUBLISHED' AND sampled_at > ?
 		ORDER BY template_id, sampled_at`, since).Scan(&rows).Error; err != nil {
@@ -234,7 +235,7 @@ func (t *fitTemplate) read(r fitRow, check bool) {
 		}
 	}
 	t.started, t.projects, t.health = true, r.Projects, r.Health
-	s := scorefit.Sample{T: fitHours(r.SampledAt), Projects: r.Projects, Health: r.Health}
+	s := scorefit.Sample{T: fitHours(r.SampledAt), Projects: r.Projects, Health: r.Health, Deploys: r.Deploys}
 	t.main.Add(s)
 	if check {
 		t.check.Add(s)

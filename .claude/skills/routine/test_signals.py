@@ -22,6 +22,48 @@ def series():
     }
 
 
+class HealthFit(unittest.TestCase):
+    NOW = check.datetime(2026, 12, 26, 22, tzinfo=check.timezone.utc)
+
+    def fit(self, **kw):
+        return {"counted": 25, "down": 3, "certain": 1, "failRate": 0.2,
+                "toFloor": {"projects": 2, "low": 2, "high": 4, "days": 6.2, "chance": 0.004},
+                "toFull": {"projects": 9, "low": 9, "high": 9, "days": None, "chance": None},
+                "deploys": [{"madeAt": "2026-12-23T10:00:00Z", "down": 0.9}, {"madeAt": "2026-12-23T09:00:00Z", "down": 0.6},
+                            {"madeAt": "2026-12-01T09:00:00Z", "down": 0.8}, {"madeAt": "2026-12-20T09:00:00Z", "down": 0.2}],
+                "moves": [
+                    {"at": "2026-12-23T10:00:00Z", "from": 92, "to": 80, "cause": "newDown", "chance": 0.6},
+                    {"at": "2026-12-22T10:00:00Z", "from": 96, "to": 92, "cause": "redeploy", "chance": 0.4},
+                    {"at": "2026-12-21T10:00:00Z", "from": 92, "to": 96, "cause": "cameBack", "chance": 0.9},
+                    {"at": "2026-12-01T10:00:00Z", "from": 100, "to": 96, "cause": "wentDown", "chance": 0.9}], **kw}
+
+    def test_summary_counts_recent_falls_and_likely_days(self):
+        s = check.fit_summary(self.fit(), self.NOW)
+        self.assertEqual(s["lost"], {"newDown": 12, "unknown": 4})
+        self.assertEqual(s["made"], [("2026-12-23", 2), ("2026-12-01", 1)])
+
+    def test_note(self):
+        t = {"fit": check.fit_summary(self.fit(), self.NOW), "fixedOn": "2026-12-10"}
+        note = check.fit_note(t)
+        for piece in ["3 of 25 counted", "12-23 (2), 12-01", "2 of those after the fix day",
+                      "75%: 2-4 healthy new (~6d), under 1% likely", "100%: 9 healthy new (too slow at this pace)",
+                      "12 new projects failing, 4 can't tell"]:
+            self.assertIn(piece, note)
+        self.assertNotIn("lost in", check.fit_note({**t, "wakes": 8, "dips": 1}))
+        self.assertIn("a guess", check.fit_note({"fit": check.fit_summary(self.fit(certain=0.3), self.NOW)}))
+        self.assertEqual(check.fit_note({"fit": check.fit_summary(self.fit(down=0), self.NOW)}), "")
+        self.assertEqual(check.fit_note({"fit": None}), "")
+
+    def test_way_back_lists_the_nearest_first(self):
+        a, b, c = (check.fit_summary(self.fit(toFloor={"projects": 5, "low": 5, "high": 5, "days": d, "chance": None}), self.NOW)
+                   for d in (30, 6, None))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            check.show_way_back([{"name": "A", "fit": a}, {"name": "B", "fit": b}, {"name": "C", "fit": c}, {"name": "D", "fit": None}])
+        self.assertLess(out.getvalue().index("B 5"), out.getvalue().index("A 5"))
+        self.assertIn("1 get too few", out.getvalue())
+
+
 class DailySignals(unittest.TestCase):
     def test_linux_spike_and_small_health_drop(self):
         lost, spikes = check.daily_signals(series(), DAY)

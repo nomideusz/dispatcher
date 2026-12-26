@@ -15,6 +15,7 @@
 #   build     candidates → tested drafts, never published    (jobs/build.md)
 #   publish   publish drafts the owner approved              (jobs/publish.md)
 #   upgrades  read the upgrade queue, report only            (jobs/upgrades.md)
+#   alpha     upgrade t3os when it or T3 Code has a release (alpha.py, jobs/alpha.md)
 #   recheck   old skips whose reason may have changed        (jobs/recheck.md)
 #   once-NAME a one-off job with the brief jobs/once/NAME.md (helpers in jobs/once/NAME/), 4 h limit;
 #             hp starts it from a one-off timer, and the brief moves to jobs/once/done/ once it ends well
@@ -188,7 +189,7 @@ case "$JOB" in
     (cd "$TEMPLATES" && python3 publish.py --slots 2>&1 | head -1)
     exit 0 ;;
   status)
-    for j in scout monitor build publish upgrades recheck; do
+    for j in scout monitor build publish upgrades recheck alpha; do
       f=$(ls -t "$AUTO/reports/"*"-$j.md" 2>/dev/null | head -1)
       [ -n "$f" ] && { echo "== $j: $(basename "$f")"; head -12 "$f"; echo; } || echo "== $j: no report yet"
     done
@@ -200,12 +201,13 @@ case "$JOB" in
   publish) LIMIT=3h; WAIT=0; NEEDS_GH=1 ;;
   upgrades) LIMIT=90m; WAIT=7200; NEEDS_GH=0 ;;
   recheck) LIMIT=90m; WAIT=7200; NEEDS_GH=0 ;;
+  alpha) LIMIT=3h; WAIT=7200; NEEDS_GH=1 ;;
   once-*)
     case "${JOB#once-}" in *[!a-z0-9-]* | "") echo "bad one-off name: '$JOB'"; exit 2 ;; esac
     BRIEF="$AUTO/jobs/once/${JOB#once-}.md"
     [ -f "$BRIEF" ] || { echo "no brief for $JOB: $BRIEF (already done?)"; exit 0; }
     LIMIT=4h; WAIT=7200; NEEDS_GH=1 ;;
-  *) echo "unknown job: '$JOB' (ping idle doctor status resend scout monitor build publish upgrades recheck)"; exit 2 ;;
+  *) echo "unknown job: '$JOB' (ping idle doctor status resend scout monitor build publish upgrades recheck alpha)"; exit 2 ;;
 esac
 
 : "${BRIEF:=$AUTO/jobs/$JOB.md}"
@@ -279,6 +281,13 @@ if [ "$JOB" = publish ] && [ -z "$resume_sid" ]; then
   if [ $rc -ne 0 ]; then rm -f "$owe"; say "publish: $todo"; record idle 0 "" "$todo"; exit 0; fi
   say "publish: $todo"
 fi
+news=""
+if [ "$JOB" = alpha ] && [ -z "$resume_sid" ]; then
+  news=$(python3 -I "$AUTO/alpha.py" 2>&1); rc=$?; news=$(printf '%s' "$news" | tr -d '\r' | tail -1)
+  if [ $rc -eq 3 ]; then rm -f "$owe"; say "alpha: $news"; record idle 0 "" "$news"; exit 0; fi
+  if [ $rc -ne 0 ]; then say "alpha: the release check failed: $news"; record failed 1 "" "The release check failed: $news"; exit 1; fi
+  say "alpha: $news"
+fi
 if [ "$NEEDS_GH" = 1 ] && ! gh_ok; then
   msg="$JOB skipped: the GitHub login is locked. It lives in the desktop keyring, which opens when you log in at the desk."
   say "$msg"; printf '# %s %s\n\n%s\n' "$JOB" "$stamp" "$msg" > "$report"; record skipped 3 "" "$msg"; exit 3
@@ -311,6 +320,8 @@ if [ "$JOB" = scout ]; then
   extra="
 The finds file is $finds."
 fi
+[ -z "$news" ] || extra="
+What the release check found: $news."
 
 if [ "$WINDOWS" = 1 ]; then
   extra="$extra

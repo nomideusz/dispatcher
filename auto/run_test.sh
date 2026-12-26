@@ -78,6 +78,21 @@ run publish limited ok 0
 grep -q 'no approved drafts' "$HOME/output"
 test ! -e "$HOME/codex"
 
+# No new release: the alpha job ends before it costs model time. A new one reaches the prompt.
+echo "brief for alpha" > "$auto/jobs/alpha.md"
+echo 'print("no new release: t3os 0.0.6"); exit(3)' > "$auto/alpha.py"
+: > "$HOME/claude"; : > "$HOME/records"
+run alpha ok ok 0
+test ! -s "$HOME/claude"
+grep -q -- '--summary no new release: t3os 0.0.6 .*-alpha idle$' "$HOME/records"
+echo 'print("Traceback"); print("URLError"); exit(1)' > "$auto/alpha.py"
+run alpha ok ok 1
+grep -q 'release check failed: URLError' "$HOME/records"
+echo 'print("new: t3os 0.0.6 -> 0.0.7")' > "$auto/alpha.py"
+run alpha limited ok 0
+grep -q 'What the release check found: new: t3os 0.0.6 -> 0.0.7' "$HOME/prompt"
+rm -f "$HOME/codex" "$state/limit-until"
+
 # The slot check tells the page what waits and until when, and prints only its own line.
 cp "$auto/approved.py" "$HOME/approved.saved"
 echo 'print("publish-at @1798215266 approved and waiting: one, two; no slot until 12-25 16:13 UTC")' > "$auto/approved.py"

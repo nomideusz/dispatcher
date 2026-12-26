@@ -8,6 +8,7 @@ export const JOBS: Job[] = [
   { key: "monitor", label: "Monitor", at: "06:30", what: "Read-only check of everything; asks you what it can't decide" },
   { key: "build", label: "Build", at: "07:15", what: "Candidates → tested, approved drafts" },
   { key: "publish", label: "Publish", what: "Approved drafts → live templates, 3 a day at most" },
+  { key: "alpha", label: "Alpha", at: "13:00", since: "2026-12-27", what: "t3os, while it is an alpha: new release → tested → live" },
   { key: "upgrades", label: "Upgrades", at: "09:30", weekday: 1, what: "Upgrade queue report" },
   { key: "recheck", label: "Recheck", at: "05:00", weekday: 0, since: "2026-12-07", what: "Old skips whose reason may have changed" },
 ];

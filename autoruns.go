@@ -12,7 +12,7 @@ import (
 )
 
 // AutoRun is one run of the unattended jobs (auto/run.sh on pop-os): scout,
-// monitor, build, publish, upgrades, recheck, or a one-off (once-NAME). run.sh posts it through dispatcherctl
+// monitor, build, publish, upgrades, recheck, alpha, or a one-off (once-NAME). run.sh posts it through dispatcherctl
 // when the job starts and again when it ends, so the Automation page shows
 // what ran, what it reported and why it stopped, without a terminal.
 type AutoRun struct {

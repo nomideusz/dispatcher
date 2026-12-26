@@ -35,6 +35,7 @@ if ($Once) {
 Set-JobTask 'scout' (New-ScheduledTaskTrigger -Daily -At '06:00')
 Set-JobTask 'monitor' (New-ScheduledTaskTrigger -Daily -At '06:30')
 Set-JobTask 'build' (New-ScheduledTaskTrigger -Daily -At '07:15')
+Set-JobTask 'alpha' (New-ScheduledTaskTrigger -Daily -At '13:00')
 Set-JobTask 'recheck' (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At '05:00')
 Set-JobTask 'upgrades' (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At '09:30')
 Set-JobTask 'publish' ('00:40', '06:40', '12:40', '18:40' | ForEach-Object { New-ScheduledTaskTrigger -Daily -At $_ })

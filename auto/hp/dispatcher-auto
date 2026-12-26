@@ -4,7 +4,7 @@
 # uses can only run auto/run.sh on pop-os. If hp had to wake the machine, it is powered off
 # again with the existing pc_power key once the jobs are through, unless someone logged in.
 set -u
-JOB="${1:?usage: dispatcher-auto scout|monitor|build|publish|upgrades|recheck|doctor|status|once-NAME (JOB-retry: the run owed after a usage limit; publish-at-EPOCH: the publish run set for a slot)}"
+JOB="${1:?usage: dispatcher-auto scout|monitor|build|publish|upgrades|recheck|alpha|doctor|status|once-NAME (JOB-retry: the run owed after a usage limit; publish-at-EPOCH: the publish run set for a slot)}"
 # Publishing runs when there is something to publish, not on a clock: a publish-at-EPOCH
 # timer is set for the moment the next slot frees, after every build and publish run and
 # whenever a check finds approved drafts waiting. The publish timer is only a fallback.

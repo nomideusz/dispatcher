@@ -1,0 +1,10 @@
+[Unit]
+Description=Dispatcher automation: alpha (t3os: new release, tested, live)
+
+[Timer]
+OnCalendar=*-*-* 13:00:00
+Persistent=true
+Unit=dispatcher-auto@alpha.service
+
+[Install]
+WantedBy=timers.target

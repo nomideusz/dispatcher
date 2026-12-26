@@ -29,6 +29,8 @@ const (
 	// fitCheck is where the second reading of each template starts: from less
 	// history and its own seed, so where both agree the answer is not luck.
 	fitCheck = 75 * 24 * time.Hour
+	// fitBatch is how many templates the first read takes from the database at once.
+	fitBatch = 10
 	// fitMoves is how far back the moves are served.
 	fitMoves = 45 * 24 * time.Hour
 	// fitPace is the stretch the pace of new projects is read over, the same
@@ -139,26 +141,83 @@ type fitRow struct {
 func (f *healthFitter) healthFit(ctx context.Context, db *gorm.DB) (healthFitResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	since := f.last
-	if since.IsZero() {
-		since = time.Now().UTC().Add(-fitHistory)
+	read := func(since, until time.Time, ids []string) (rows []fitRow, err error) {
+		q, args := "", []any{since, until}
+		if ids != nil {
+			q, args = "AND template_id IN ?", append(args, ids)
+		}
+		err = db.WithContext(ctx).Raw(`
+			SELECT template_id, sampled_at, projects, template_health AS health, services, total_deployments AS deploys
+			FROM template_snapshots
+			WHERE status = 'PUBLISHED' AND sampled_at > ? AND sampled_at <= ? `+q+`
+			ORDER BY template_id, sampled_at`, args...).Scan(&rows).Error
+		return rows, err
 	}
-	var rows []fitRow
-	if err := db.WithContext(ctx).Raw(`
-		SELECT template_id, sampled_at, projects, template_health AS health, services, total_deployments AS deploys
-		FROM template_snapshots
-		WHERE status = 'PUBLISHED' AND sampled_at > ?
-		ORDER BY template_id, sampled_at`, since).Scan(&rows).Error; err != nil {
-		return healthFitResponse{}, err
-	}
-	if len(rows) == 0 {
+	// Fixed for the whole read: a sample that lands while it runs is the next
+	// call's, for every template.
+	now := time.Now().UTC()
+	if !f.last.IsZero() {
+		rows, err := read(f.last, now, nil)
+		if err != nil || len(rows) == 0 {
+			return f.resp, err
+		}
+		f.add(rows)
 		return f.resp, nil
 	}
-	f.add(rows)
+
+	// The first read is months of hours. A few templates at a time: all of it
+	// at once took the app past its memory limit on Yoga.
+	since := now.Add(-fitHistory)
+	var ids []string
+	if err := db.WithContext(ctx).Raw(`
+		SELECT DISTINCT template_id FROM template_snapshots
+		WHERE status = 'PUBLISHED' AND sampled_at > ? ORDER BY template_id`, since).Scan(&ids).Error; err != nil {
+		return healthFitResponse{}, err
+	}
+	for part := range slices.Chunk(ids, fitBatch) {
+		rows, err := read(since, now, part)
+		if err != nil {
+			f.templates, f.last = nil, time.Time{} // start over next time
+			return healthFitResponse{}, err
+		}
+		f.read(rows, now.Add(-fitCheck))
+	}
+	f.build()
 	return f.resp, nil
 }
 
 func (f *healthFitter) add(rows []fitRow) {
+	last := f.last
+	for _, r := range rows {
+		if r.SampledAt.After(last) {
+			last = r.SampledAt
+		}
+	}
+	f.read(rows, last.Add(-fitCheck))
+	f.build()
+}
+
+// each runs do for 0 to n-1 on half the processors the app may use: the first
+// read runs beside the startup jobs and the first visitors.
+func (f *healthFitter) each(n int, do func(int)) {
+	var wg sync.WaitGroup
+	next := make(chan int)
+	for range max(1, runtime.GOMAXPROCS(0)/2) {
+		wg.Go(func() {
+			for i := range next {
+				do(i)
+			}
+		})
+	}
+	for i := range n {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+}
+
+// read adds rows, sorted by template and hour, to each template's fit.
+func (f *healthFitter) read(rows []fitRow, checkFrom time.Time) {
 	if f.templates == nil {
 		f.templates = map[string]*fitTemplate{}
 	}
@@ -182,37 +241,22 @@ func (f *healthFitter) add(rows []fitRow) {
 		jobs = append(jobs, job{f.templates[id], rows[start:end]})
 		start = end
 	}
-	checkFrom := f.last.Add(-fitCheck)
-	// Half the machine at most: the first read runs beside the startup jobs.
-	each := func(n int, do func(int)) {
-		var wg sync.WaitGroup
-		next := make(chan int)
-		for range max(1, runtime.NumCPU()/2) {
-			wg.Go(func() {
-				for i := range next {
-					do(i)
-				}
-			})
-		}
-		for i := range n {
-			next <- i
-		}
-		close(next)
-		wg.Wait()
-	}
-	each(len(jobs), func(i int) {
+	f.each(len(jobs), func(i int) {
 		for _, r := range jobs[i].rows {
 			jobs[i].t.read(r, r.SampledAt.After(checkFrom))
 		}
 	})
+}
 
+// build works out the response from what has been read.
+func (f *healthFitter) build() {
 	ids := make([]string, 0, len(f.templates))
 	for id := range f.templates {
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
 	fits := make([]*templateFit, len(ids))
-	each(len(ids), func(i int) { fits[i] = f.templates[ids[i]].fit(ids[i], f.last) })
+	f.each(len(ids), func(i int) { fits[i] = f.templates[ids[i]].fit(ids[i], f.last) })
 	f.resp = healthFitResponse{SampledAt: f.last, Floor: healthFloor, Templates: []templateFit{}}
 	for _, t := range fits {
 		if t != nil {

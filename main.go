@@ -19,6 +19,9 @@ func main() {
 	db := openDB(dsn)
 	startCrons(db)
 
+	fitter := &healthFitter{}
+	go fitter.warm(db)
+
 	mux := http.NewServeMux()
 	auth := requireAuth(db)
 
@@ -38,6 +41,7 @@ func main() {
 	mux.Handle("GET /api/analytics/timeline", auth(handleTimeline(db)))
 	mux.Handle("GET /api/analytics/impact", auth(handleImpact(db)))
 	mux.Handle("GET /api/analytics/template-health", auth(handleTemplateHealth(db)))
+	mux.Handle("GET /api/analytics/health-fit", auth(handleHealthFit(db, fitter)))
 	mux.Handle("GET /api/analytics/verdicts", auth(handleVerdicts(db)))
 	mux.Handle("GET /api/analytics/recoveries", auth(handleRecoveries(db)))
 	mux.Handle("POST /api/analytics/refresh", auth(handleRefreshAnalytics(db)))

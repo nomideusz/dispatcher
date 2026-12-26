@@ -11,10 +11,10 @@ import (
 
 // A recovery is a template that fell under 100 and came back to exactly 100,
 // read from the hourly snapshots across their whole history. Health scores the
-// deploys made in the last 31 days, the latest 25 at most, so a way back to
+// latest 25 deploys at most, and a failing one doesn't expire, so a way back to
 // 100 says what cleared the failures: a fix or upgrade, new deploys replacing
 // the failing ones, or with no new deploys at all the failing ones coming
-// back, being deleted or turning 31 days old. The Health page lists them so
+// back or being deleted. The Health page lists them so
 // what worked on one template can be tried on another.
 
 // A dip counts when it went at least this low (two of 25 deploys down); a
@@ -64,7 +64,7 @@ type Recovery struct {
 	HeldUntil *time.Time `json:"heldUntil"`
 	// NewProjects counts projects created from the low to the return: about
 	// 25 means new deploys replaced the failing ones, none means the failing
-	// ones came back, were deleted or turned 31 days old and left the score.
+	// ones came back or were deleted.
 	NewProjects int64 `json:"newProjects"`
 	// ActiveProjects is the active projects at the return. With one or two,
 	// the score is a few people's deploys and the way back is mostly what

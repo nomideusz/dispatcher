@@ -21,12 +21,13 @@ CTL = os.environ.get("DISPATCHERCTL") or shutil.which("dispatcherctl") or os.pat
 HEALTH_FLOOR = 75  # search sorts under 75 below unscored listings (probe log, 3 Dec)
 FIX_TEST_PROJECTS = 5  # new projects a fix needs before it can be judged (Dispatcher's Health watch uses the same)
 # Health's pace, as the Health page reads it (web/src/lib/health.ts): the score
-# counts the deploys made in the last 31 days, the latest 25 at most, and reads
-# each one's state now; the instances running don't enter into it (measured
-# 11 Dec over every template's hourly history). A template that collects 25 new
-# projects within those 31 days scores all 25, so new deploys set it and a fix
-# shows in days; a slower one scores fewer, each for more points, and a deploy
-# stays in its score until it is 31 days old.
+# counts the latest 25 deploys at most, each service of a project on its own,
+# and reads each one's state now; the instances running don't enter into it. A
+# healthy deploy leaves at 31 days old; a failing one stays until it recovers,
+# is deleted or newer ones push it out (measured 26 Dec over every template's
+# hourly history). A template that collects 25 new deploys within those 31 days
+# scores all 25, so new ones set it and a fix shows in days; a slower one
+# scores fewer, each for more points.
 SCORED_DEPLOYS = 25
 SCORE_WINDOW_DAYS = 31
 WATCH_DAYS = 14  # the stretch pace and falls are read over
@@ -271,12 +272,12 @@ def new_since_fix(health, template_id, fixed_on):
     return None if then is None or now is None else max(0, now - then)
 
 
-def pace(health, template_id, now_health):
+def pace(health, template_id, now_health, services=1):
     """The stretch's figures for one template, as the Health page computes
-    them: health change, new projects and the days to collect 25 at that
-    pace (inf with none), the stretch's hour-to-hour moves split by whether a
+    them: health change, new projects and the days to collect 25 deploys at
+    that pace, one per service (inf with none), the stretch's hour-to-hour moves split by whether a
     new project arrived in the hour, and of the points lost in hours without
-    one, the part lost as deploys turned 31 days old. Nones when the series
+    one, the part lost as healthy deploys turned 31 days old. Nones when the series
     doesn't hold it."""
     series = next((t for t in health["templates"] if t["templateId"] == template_id), None) if health else None
     if not series:
@@ -293,14 +294,14 @@ def pace(health, template_id, now_health):
     then = first(series["health"])
     a, b = first(series["projects"]), last(series["projects"])
     new = None if a is None or b is None else max(0, b - a)
-    fill = None if new is None else (float("inf") if new == 0 else SCORED_DEPLOYS * WATCH_DAYS / new)
+    fill = None if new is None else (float("inf") if new == 0 else SCORED_DEPLOYS * WATCH_DAYS / (new * max(1, services or 1)))
 
     def moved(key):
         # The days after the stretch's first, which the change starts from.
         return round(sum(v or 0 for v in (series.get(key) or [])[cut + 1:]))
 
     # Quiet losses day by day, and the part of each the server traced to a
-    # deploy turning 31 days old: no more than the day lost, and nothing on a
+    # healthy deploy turning 31 days old: no more than the day lost, and nothing on a
     # day those hours gained.
     quiet = window = 0
     aged = series.get("changeAged") or []
@@ -365,8 +366,8 @@ def fast_reading(t):
                 f"new deploys failing, canary a fresh deploy now")
     if t["change"] is not None and t["change"] < 0 and t.get("changeWithout", 0) < 0:
         return (f"lost {-t['changeWithout']} in hours with no new project: deploys already in the score went down or left it, "
-                f"not new deploys; {bad} of {SCORED_DEPLOYS} down, ages out within ~{fmt_fill(t['fill'])} if new deploys stay healthy")
-    return f"{bad} of {SCORED_DEPLOYS} down, ages out within ~{fmt_fill(t['fill'])} if new deploys come up healthy"
+                f"not new deploys; {bad} of {SCORED_DEPLOYS} down, pushed out within ~{fmt_fill(t['fill'])} if new deploys stay healthy")
+    return f"{bad} of {SCORED_DEPLOYS} down, pushed out within ~{fmt_fill(t['fill'])} if new deploys come up healthy"
 
 
 def behind_templates(upgrades):
@@ -391,7 +392,7 @@ def figures(timeline, upgrades, search, candidates, verdicts, health=None):
         (t for t in ts if t.get("health") is not None and t["health"] < HEALTH_FLOOR and (t.get("running") or 0) > 0),
         key=lambda t: (-(t.get("earnedCents") or 0), t["health"]),
     )
-    paces = {t["templateId"]: pace(health, t["templateId"], t.get("health")) for t in ts}
+    paces = {t["templateId"]: pace(health, t["templateId"], t.get("health"), t.get("services")) for t in ts}
     # Short of 100 while still fast: new deploys set the score, so a fix shows in
     # days. Let one slip and the lost rank slows new projects until it turns slow.
     fixable = sorted(
@@ -491,8 +492,8 @@ def sleep_note(t):
 def window_note(t):
     """Most of what a score lost in hours with no new project came as deploys
     turned 31 days old, as on the Health page: healthy ones left the count
-    while failing ones stayed, so nothing went down. The failing ones leave
-    the same way, each 31 days after it was made."""
+    while failing ones stayed, so nothing went down. The failing ones don't
+    leave by age: they recover, are deleted or are pushed out."""
     quiet, window = t.get("quietLoss") or 0, t.get("windowLoss") or 0
     if quiet > -4 or window > quiet / 2:
         return ""
@@ -533,7 +534,7 @@ def low_note(t):
         if since is not None:
             note += f", {since} new since"
             # Pace first: a slow template gets too few new deploys to judge a fix by,
-            # and its score also moves as deploys turn 31 days old and leave it.
+            # and its score also moves as healthy deploys turn 31 days old and leave it.
             if slow:
                 note += " (slow: verify with a held canary, not the score)"
             elif since >= FIX_TEST_PROJECTS:

@@ -123,8 +123,9 @@ export function TemplateFunnel({
           <div>
             <dt className="font-medium text-foreground">Health</dt>
             <dd>
-              Railway&apos;s “Deployment Success Rate”: of the deploys made in the last 31 days, the
-              latest 25 at most, the share that is up now. It counts none of the figures above.
+              Railway&apos;s “Deployment Success Rate”: of the latest 25 deploys at most, the share
+              that is up now. A healthy one leaves at 31 days old; a failing one stays until it
+              recovers, is deleted or newer ones push it out. It counts none of the figures above.
             </dd>
           </div>
         </dl>

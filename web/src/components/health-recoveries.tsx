@@ -5,7 +5,7 @@ import { DOCKET, DocketCell } from "~/components/page";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableRowHead, useSort } from "~/components/ui/table";
 import { fmtDay, fmtNum, shortNames } from "~/lib/format";
-import { SCORE_WINDOW_DAYS, SCORED_DEPLOYS } from "~/lib/health";
+import { SCORED_DEPLOYS } from "~/lib/health";
 import { cn } from "~/lib/utils";
 import { type Recovery, recoveriesQuery } from "~/queries/analytics";
 
@@ -37,7 +37,7 @@ const WAYS: Record<Way, { label: string; text: string }> = {
   },
   quiet: {
     label: "On its own",
-    text: `${QUIET} or fewer new projects: failing deploys came back, were deleted, or turned ${SCORE_WINDOW_DAYS} days old and left the score`,
+    text: `${QUIET} or fewer new projects: failing deploys came back, or were deleted`,
   },
   mixed: { label: "Some of each", text: "a few new projects, not enough alone to replace the failing ones" },
 };

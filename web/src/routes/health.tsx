@@ -12,7 +12,7 @@ import { earned30, HEALTH_FLOOR } from "~/lib/catalog";
 import { fmtAgo, fmtNum } from "~/lib/format";
 import { HEALTH_FALL, isFast, isFixable, leftWindow, onWatch, readHealth, SCORE_WINDOW_DAYS, SCORED_DEPLOYS, scoredToBlame, SLOW_FILL_DAYS, searchStake, WATCH_DAYS } from "~/lib/health";
 import { cn } from "~/lib/utils";
-import { healthSeriesQuery, timelineQuery } from "~/queries/analytics";
+import { healthFitQuery, healthSeriesQuery, timelineQuery } from "~/queries/analytics";
 import { linksQuery } from "~/queries/links";
 import { searchQuery } from "~/queries/search";
 import { upgradesQuery } from "~/queries/upgrades";
@@ -25,6 +25,7 @@ export function meta({}: Route.MetaArgs) {
 export default function Health() {
   const timeline = useQuery(timelineQuery(30));
   const series = useQuery(healthSeriesQuery);
+  const fitQ = useQuery(healthFitQuery);
   const search = useQuery(searchQuery);
   const upgrades = useQuery(upgradesQuery);
   const links = useQuery(linksQuery);
@@ -39,9 +40,10 @@ export default function Health() {
         return r ? [{ t, r }] : [];
       })
     : [];
+  const fits = new Map(fitQ.data?.templates.map((f) => [f.templateId, f]));
   const keywords = search.data?.keywords;
   const stakeOf = (templateId: string) => (keywords ? searchStake(templateId, keywords) : null);
-  const fixable: FixableRow[] = reads.filter(({ r }) => isFixable(r)).map((x) => ({ ...x, stake: stakeOf(x.t.templateId) }));
+  const fixable: FixableRow[] = reads.filter(({ r }) => isFixable(r)).map((x) => ({ ...x, stake: stakeOf(x.t.templateId), fit: fits.get(x.t.templateId) ?? null }));
   const watched = reads.filter(({ r }) => onWatch(r));
 
   const at100 = scored.filter((t) => t.health === 100).length;
@@ -127,7 +129,7 @@ export default function Health() {
           <Section
             id="fixable"
             title="Still fixable"
-            text={`Short of 100 while ${SCORED_DEPLOYS} new projects still arrive within ${SLOW_FILL_DAYS} days. New deploys set these scores, so newer ones push a bad one out and a fix shows within days. Let one slip and the lost rank slows new projects until fewer than ${SCORED_DEPLOYS} arrive in ${SCORE_WINDOW_DAYS} days: then each one weighs more and a bad one stays in the score for all ${SCORE_WINDOW_DAYS}.`}
+            text={`Short of 100 while ${SCORED_DEPLOYS} new deploys still arrive within ${SLOW_FILL_DAYS} days. New deploys set these scores, so newer ones push a bad one out and a fix shows within days. Let one slip and the lost rank slows new projects until fewer than ${SCORED_DEPLOYS} arrive in ${SCORE_WINDOW_DAYS} days: then healthy deploys expire before they can push a bad one out, and it stays until it recovers or its owner deletes it.`}
           >
             <FixableTable rows={fixable} />
           </Section>
@@ -137,11 +139,11 @@ export default function Health() {
             title="Health watch"
             text={`Under ${HEALTH_FLOOR}%, or ${HEALTH_FALL} points down in ${WATCH_DAYS} days, with the most money at stake first. ${
               slowWatched.length
-                ? `${slowWatched.length} of ${watched.length} take over ${SLOW_FILL_DAYS} days to get ${SCORED_DEPLOYS} new projects, so the score counts only their deploys of the last ${SCORE_WINDOW_DAYS} days, however many instances run. A push doesn't redeploy those: a failing one leaves the score ${SCORE_WINDOW_DAYS} days after it was made, and healthy new deploys raise it sooner.`
+                ? `${slowWatched.length} of ${watched.length} take over ${SLOW_FILL_DAYS} days to get ${SCORED_DEPLOYS} new deploys. Their healthy ones leave the score at ${SCORE_WINDOW_DAYS} days old while a failing one stays until it recovers, is deleted or ${SCORED_DEPLOYS} newer ones replace it, so waiting alone lowers them. A push doesn't redeploy it: only healthy new deploys raise the score.`
                 : "Judge a fix by the new projects since, not by the calendar."
             }`}
           >
-            <HealthWatch templates={data.templates} series={series.data} />
+            <HealthWatch templates={data.templates} series={series.data} fits={fits} />
           </Section>
 
           <Section
@@ -156,13 +158,14 @@ export default function Health() {
             <Section
               id="detail"
               title="One template"
-              text="Hour by hour against the projects that arrived, how fast its scored set turns over, every move with what moved beside it, and where it shows in search. Pick one here or press a name above."
+              text="Hour by hour against the projects that arrived, which counted deploys are likely down, how many new projects bring it back, every move with what moved beside it, and where it shows in search. Pick one here or press a name above."
             >
               <HealthDetail
                 templates={scored}
                 selected={selected}
                 onSelect={(id) => setParams({ t: id })}
                 read={reads.find(({ t }) => t.templateId === selected.templateId)?.r ?? null}
+                fit={fits.get(selected.templateId) ?? null}
                 stake={stakeOf(selected.templateId)}
                 upgradedOn={upgradedOn}
               />

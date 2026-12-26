@@ -345,6 +345,55 @@ export const healthSeriesQuery = queryOptions({
   queryFn: ({ signal }) => api.get("analytics/template-health", { searchParams: { days: 45 }, signal }).json<HealthSeries>(),
 });
 
+/** New projects a target takes, if they come up healthy. */
+export interface FitNeed {
+  projects: number;
+  low: number;
+  high: number;
+  /** Days at the current pace; null when that pace won't do it in 90 days. */
+  days: number | null;
+  /** Chance that so many get it there when they fail as often as this
+   * template's do; null where the backtest showed it reads far too high. */
+  chance: number | null;
+}
+
+export interface FitMove {
+  at: string;
+  from: number;
+  to: number;
+  cause: "newDown" | "newUp" | "wentDown" | "cameBack" | "expired" | "removed" | "redeploy" | "several" | "unclear";
+  chance: number;
+  /** When the deploy behind the move was made, when one time stands out. */
+  madeAt: string | null;
+}
+
+/** What one template's score is made of, inferred from its hourly readings
+ * (healthfit.go): Railway shows no state per deploy. */
+export interface TemplateFit {
+  templateId: string;
+  counted: number;
+  down: number;
+  certain: number;
+  perDay: number;
+  failRate: number;
+  toFloor: FitNeed | null;
+  toFull: FitNeed | null;
+  /** The counted deploys, newest first, with how likely each is down. */
+  deploys: { madeAt: string; down: number; project: boolean }[];
+  /** Oldest first, 45 days. */
+  moves: FitMove[];
+  /** The score after 0, 1, 2 ... new projects, all healthy, and when they
+   * fail as often as this template's do; null with nothing down. */
+  path: number[] | null;
+  pathFails: number[] | null;
+}
+
+export const healthFitQuery = queryOptions({
+  queryKey: ["analytics", "health-fit"],
+  // The first read after a server start takes a while.
+  queryFn: ({ signal }) => api.get("analytics/health-fit", { signal, timeout: 90_000 }).json<{ sampledAt: string; floor: number; templates: TemplateFit[] }>(),
+});
+
 export const verdictsQuery = queryOptions({
   queryKey: ["analytics", "verdicts"],
   queryFn: ({ signal }) => api.get("analytics/verdicts", { signal }).json<VerdictsResponse | null>(),

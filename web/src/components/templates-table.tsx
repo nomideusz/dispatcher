@@ -250,7 +250,7 @@ export function TemplatesTable({
               {header(
                 "health",
                 "Health",
-                `Share of the deploys made in the last ${SCORE_WINDOW_DAYS} days (the latest ${SCORED_DEPLOYS} at most) that are up now, as the marketplace shows it. Unscored: none of those counts toward a score yet, and search sorts it below every listing at ${HEALTH_FLOOR}% or more. A red "support" beside it: support health is under ${SUPPORT_BONUS_THRESHOLD}%, so no +10% kickback bonus`,
+                `Share of the latest ${SCORED_DEPLOYS} deploys at most that are up now, as the marketplace shows it. Healthy ones leave at ${SCORE_WINDOW_DAYS} days old, failing ones don't. Unscored: none of those counts toward a score yet, and search sorts it below every listing at ${HEALTH_FLOOR}% or more. A red "support" beside it: support health is under ${SUPPORT_BONUS_THRESHOLD}%, so no +10% kickback bonus`,
               )}
               <TableHead className="max-sm:hidden" hint="New projects above the line, kickback below, day by day">
                 Last {dates.length}d

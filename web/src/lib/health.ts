@@ -1,5 +1,6 @@
 import { HEALTH_FLOOR } from "~/lib/catalog";
-import type { HealthSeries, TimelineTemplate } from "~/queries/analytics";
+import { fmtDay, fmtDayTime, fmtNum } from "~/lib/format";
+import type { FitMove, FitNeed, HealthSeries, TemplateFit, TimelineTemplate } from "~/queries/analytics";
 
 /** The stretch a fall is measured over. */
 export const WATCH_DAYS = 14;
@@ -12,16 +13,18 @@ export const FIX_TEST_PROJECTS = 5;
 /** New projects in the stretch at or under which a fall is the deploys
  * already in the score, not the new ones. */
 const FEW_PROJECTS = 2;
-/** Days a deploy stays in the score. Railway's "success on recent deploys"
- * counts the deploys made in the last 31 days, the latest SCORED_DEPLOYS at
- * most, and reads each one's state now. The instances running don't enter
- * into it: Alpine KDE had 71 up and a score built on 1 deploy. Measured
- * 11 Dec over every template's hourly history: score moves in hours with no
- * new project pile up 744 and 745 hours after a project arrived, and not at
- * 30 days. Until then the same falls were read as deployers' trials ending. */
+/** Days a healthy deploy stays in the score. Railway's "success on recent
+ * deploys" counts the latest SCORED_DEPLOYS deploys at most and reads each
+ * one's state now. The instances running don't enter into it: Alpine KDE had
+ * 71 up and a score built on 1 deploy. Measured over every template's hourly
+ * history: falls in hours with no new project pile up 744 hours after a
+ * project arrived (11 Dec), and rises don't (26 Dec). So a healthy deploy
+ * leaves at 31 days and a failing one doesn't: it stays until it recovers, is
+ * deleted, or SCORED_DEPLOYS newer ones push it out. */
 export const SCORE_WINDOW_DAYS = 31;
 /** Health scores at most this many of the latest deploys: one bad deploy
- * among a full set costs 4 points. */
+ * among a full set costs 4 points. Each service of a project counts as one,
+ * and so does a redeploy inside an existing project. */
 export const SCORED_DEPLOYS = 25;
 /** Days to collect the scored set past which it no longer fills: a deploy
  * older than the score's window isn't counted, so a slower template has
@@ -55,8 +58,8 @@ export type HealthRead = {
    * projects that already existed. */
   newProjects: number | null;
   redeploys: number | null;
-  /** Days to collect SCORED_DEPLOYS new projects at the stretch's pace;
-   * Infinity when none came in it. */
+  /** Days for new projects to bring SCORED_DEPLOYS deploys at the stretch's
+   * pace, one per service; Infinity when none came in it. */
   fillDays: number | null;
   /** The stretch's hour-to-hour moves split by whether a new project arrived
    * in the hour: a loss with one is new deploys failing, a loss without one
@@ -112,7 +115,7 @@ export function readHealth(t: TimelineTemplate, series: HealthSeries): HealthRea
   const newProjects = added == null ? null : Math.max(0, added);
   const deploys = diff(s.deployments, cut);
   const redeploys = deploys == null || newProjects == null ? null : Math.max(0, deploys - newProjects);
-  const fillDays = newProjects == null ? null : newProjects === 0 ? Infinity : (SCORED_DEPLOYS * WATCH_DAYS) / newProjects;
+  const fillDays = newProjects == null ? null : newProjects === 0 ? Infinity : (SCORED_DEPLOYS * WATCH_DAYS) / (newProjects * Math.max(1, t.services));
   // Moves on the days after the stretch's first, which `change` starts from.
   const sumAfter = (values: (number | null)[] | undefined) => (values ?? []).slice(cut + 1).reduce<number>((a, v) => a + (v ?? 0), 0);
   const changeWithNew = sumAfter(s.changeWithNew);
@@ -167,9 +170,8 @@ export const scoredToBlame = (r: Pick<HealthRead, "newProjects" | "changeWithNew
 
 /** Most of the points lost in quiet hours came as deploys turned
  * SCORE_WINDOW_DAYS old: healthy ones left the count while failing ones
- * stayed, so nothing went down and no push fixes it. The failing ones leave
- * the same way, each SCORE_WINDOW_DAYS after it was made. Inferred from
- * timing, since Railway shows no state per deploy. */
+ * stayed, so nothing went down and no push fixes it. Inferred from timing,
+ * since Railway shows no state per deploy. */
 export const leftWindow = (r: Pick<HealthRead, "quietLoss" | "windowLoss">) => r.quietLoss <= -4 && r.windowLoss <= r.quietLoss / 2;
 
 /** The reading's clause for a fall that lines up with deploys leaving the
@@ -272,4 +274,47 @@ export function healthMoves(points: { sampledAt: string; health: number | null; 
     });
   }
   return out.reverse();
+}
+
+/** A deploy this likely down is spoken of as down. */
+const LIKELY_DOWN = 0.5;
+
+/** The days the failing deploys in a score were most likely made, the most
+ * first: "22 Dec (6), 23 Dec (7)". Null when none stands out. */
+export function failingDays(fit: TemplateFit): string | null {
+  const days = new Map<string, number>();
+  for (const d of fit.deploys) if (d.down >= LIKELY_DOWN) days.set(d.madeAt.slice(0, 10), (days.get(d.madeAt.slice(0, 10)) ?? 0) + 1);
+  if (days.size === 0) return null;
+  const rows = [...days].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? 1 : -1));
+  const shown = rows.slice(0, 3).map(([d, n]) => (n > 1 ? `${fmtDay(d)} (${n})` : fmtDay(d)));
+  return rows.length > 3 ? `${shown.join(", ")} and ${rows.length - 3} other ${rows.length === 4 ? "day" : "days"}` : shown.join(", ");
+}
+
+/** New healthy projects a target takes, as a range when the histories that
+ * fit the readings don't agree. */
+export const needCount = (n: FitNeed) => (n.high > n.low ? `${fmtNum(n.low)}–${fmtNum(n.high)}` : fmtNum(n.projects));
+
+/** What a move most likely was, in words. */
+export function moveCause(m: FitMove): string {
+  const made = m.madeAt && m.madeAt.slice(0, 13) !== m.at.slice(0, 13) ? ` made ${fmtDayTime(m.madeAt)}` : "";
+  switch (m.cause) {
+    case "newDown":
+      return m.from - m.to >= 8 ? "new projects' deploys failed" : `a new project's deploy failed${made && `,${made}`}`;
+    case "newUp":
+      return m.to > m.from ? "a healthy new deploy took a failing one's place" : "a new deploy took a healthy one's place";
+    case "wentDown":
+      return `a deploy${made || " already counted"} went down`;
+    case "cameBack":
+      return `a failing deploy${made} came back`;
+    case "expired":
+      return `a healthy deploy${made} turned ${SCORE_WINDOW_DAYS} days old and left`;
+    case "removed":
+      return `a ${m.to > m.from ? "failing" : "healthy"} deploy${made} was deleted or fell asleep`;
+    case "redeploy":
+      return m.to > m.from ? "a redeploy in an existing project came up" : "a redeploy in an existing project failed";
+    case "several":
+      return "several deploys changed at once";
+    default:
+      return "can't tell";
+  }
 }

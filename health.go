@@ -74,8 +74,9 @@ type templateHealthSeries struct {
 // Wealthfolio's longest stretch awake was 5 h 18 min.
 const sleepSwingHours = 6
 
-// Railway's health ("success on recent deploys") counts the deploys made
-// from a template in the last 31 days, the latest scoredDeploys at most,
+// Railway's health ("success on recent deploys") counts the latest
+// scoredDeploys deploys at most, drops a healthy one at 31 days old (a
+// failing one stays until it recovers, is deleted or is pushed out),
 // and reads each one's state now. The instances running don't enter into
 // it: Alpine KDE had 71 up and a score built on 1 deploy. Measured 11 Dec
 // over every template's hourly history: score moves in hours with no new
@@ -95,7 +96,7 @@ const (
 )
 
 // agedSQL is true on a sample taken a score window after one a project
-// arrived in: that project's deploy turns 31 days old and leaves the score
+// arrived in: that project's deploy, if healthy, turns 31 days old and leaves the score
 // in this hour. It wants `arrived` (the project count rose in the sample)
 // beside template_id, sampled_at and projects, read from agedSince on.
 //

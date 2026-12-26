@@ -106,9 +106,11 @@ Checked against live data:
   a sentence.
 - **Services**: the services a template defines, from its config.
 - **Health** (`Template.health`, the public page's "Deployment Success
-  Rate", "% success on recent deploys"): of the deploys made in the last 31
-  days, the latest 25 at most, the share that is up now. It counts none of
-  the figures above: a template can have 71 running instances and a score
+  Rate", "% success on recent deploys"): of the
+  latest 25 deploys at most, the share that is up now. A redeploy counts like
+  a new deploy and each service on its own. A healthy one leaves at 31 days
+  old; a failing one stays until it recovers, is deleted or newer ones push
+  it out. It counts none of the figures above: a template can have 71 running instances and a score
   built on one deploy.
 
 A **deploy** is one deploy event. It is never used for a project, a running

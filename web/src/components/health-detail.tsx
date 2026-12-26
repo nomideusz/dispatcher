@@ -3,6 +3,7 @@ import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from "recharts";
+import { CountedDeploys, WayBack } from "~/components/health-fit";
 import { fmtFill } from "~/components/health-watch";
 import { DOCKET, DocketCell, Fig } from "~/components/page";
 import { RangeToggle } from "~/components/range-toggle";
@@ -17,6 +18,8 @@ import {
   type HealthRead,
   healthMoves,
   isFast,
+  moveCause,
+  needCount,
   SCORE_WINDOW_DAYS,
   SCORED_DEPLOYS,
   type SearchStake,
@@ -24,7 +27,7 @@ import {
   WATCH_DAYS,
 } from "~/lib/health";
 import { cn } from "~/lib/utils";
-import { type ProjectPoint, type TimelineTemplate, templateProjectsQuery } from "~/queries/analytics";
+import { type FitMove, type ProjectPoint, type TemplateFit, type TimelineTemplate, templateProjectsQuery } from "~/queries/analytics";
 
 /** To 25 above this draws at the top of its panel: past a few months the
  * figure only says "slow". */
@@ -42,7 +45,7 @@ function arrivals(points: ProjectPoint[]) {
 
 /** Per UTC day from `from`: the day's new projects, and To 25 at the
  * day's end over the WATCH_DAYS before it. */
-function daily(points: ProjectPoint[], from: number) {
+function daily(points: ProjectPoint[], from: number, services: number) {
   const arr = arrivals(points);
   if (arr.length === 0) return [];
   const first = Math.floor(Math.max(from, arr[0].t) / DAY) * DAY;
@@ -55,7 +58,7 @@ function daily(points: ProjectPoint[], from: number) {
     // Only once the series holds the whole stretch before the day's end.
     const full = arr[0].t <= end - WATCH_DAYS * DAY + HOUR;
     const inStretch = arr.reduce((s, a) => (a.t >= end - WATCH_DAYS * DAY && a.t < end ? s + a.n : s), 0);
-    const fillDays = full ? (inStretch === 0 ? Infinity : (SCORED_DEPLOYS * WATCH_DAYS) / inStretch) : null;
+    const fillDays = full ? (inStretch === 0 ? Infinity : (SCORED_DEPLOYS * WATCH_DAYS) / (inStretch * services)) : null;
     out.push({ t: d + DAY / 2, day: new Date(d).toISOString().slice(0, 10), newProjects, fillDays, fillShown: fillDays == null ? null : Math.min(fillDays, FILL_CAP) });
   }
   return out;
@@ -130,6 +133,7 @@ export function HealthDetail({
   selected,
   onSelect,
   read,
+  fit,
   stake,
   upgradedOn,
 }: {
@@ -138,6 +142,8 @@ export function HealthDetail({
   selected: TimelineTemplate;
   onSelect: (templateId: string) => void;
   read: HealthRead | null;
+  /** What its score is made of; null while loading or when no history fits. */
+  fit: TemplateFit | null;
   stake: SearchStake | null;
   upgradedOn: string;
 }) {
@@ -149,7 +155,7 @@ export function HealthDetail({
   const from = days === 0 ? (points.length ? Date.parse(points[0].sampledAt) : end) : end - days * DAY;
   const shown = points.filter((p) => Date.parse(p.sampledAt) >= from);
   const hourly = shown.map((p) => ({ t: Date.parse(p.sampledAt), sampledAt: p.sampledAt, health: p.health }));
-  const perDay = daily(points, from);
+  const perDay = daily(points, from, Math.max(1, selected.services));
   const moves = healthMoves(shown);
   const withNew = moves.filter((m) => m.newProjects > 0).length;
   const min = hourly[0]?.t ?? from;
@@ -193,12 +199,13 @@ export function HealthDetail({
 
       <div className={cn(DOCKET, "grid-cols-2 lg:grid-cols-4")}>
         <DocketCell small label="Health" value={read ? `${read.now.toFixed(0)}%` : "—"}>
-          {read && (fast ? <p>{plural(badOf25(read.now), "deploy")} of {SCORED_DEPLOYS} down</p> : <p>fewer than {SCORED_DEPLOYS} scored</p>)}
+          {fit ? <p><Fig>{fmtNum(fit.down)}</Fig> of {plural(fit.counted, "counted deploy")} down</p> : read && fast && <p>{plural(badOf25(read.now), "deploy")} of {SCORED_DEPLOYS} down</p>}
+          {fit?.toFull && <p>{fit.toFloor && <><Fig>{needCount(fit.toFloor)}</Fig> healthy ones to {HEALTH_FLOOR}%, </>}<Fig>{needCount(fit.toFull)}</Fig>{!fit.toFloor && " healthy ones"} to 100%</p>}
           {read?.change != null && <p><Fig>{signed(read.change)}</Fig> over {WATCH_DAYS} days</p>}
         </DocketCell>
         <DocketCell small label={`To ${SCORED_DEPLOYS}`} value={read?.fillDays == null ? "—" : fmtFill(read.fillDays)}>
           {read?.fillDays != null && (
-            <p>{fast ? "new deploys set the score; a fix shows in days" : `only the deploys of the last ${SCORE_WINDOW_DAYS} days count`}</p>
+            <p>{fast ? "new deploys set the score; a fix shows in days" : `too slow to push a failing deploy out: healthy ones expire at ${SCORE_WINDOW_DAYS} days first`}</p>
           )}
           {read?.newProjects != null && <p><Fig>{fmtNum(read.newProjects)}</Fig> new projects, <Fig>{fmtNum(read.redeploys ?? 0)}</Fig> redeploys in {WATCH_DAYS} days</p>}
         </DocketCell>
@@ -278,6 +285,12 @@ export function HealthDetail({
           </Panel>
         </div>
       )}
+      {fit && fit.down > 0 && (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <CountedDeploys fit={fit} />
+          <WayBack fit={fit} />
+        </div>
+      )}
       {(fixAt != null || upgradeAt != null) && (
         <p className="text-xs text-muted-foreground">
           {fixAt != null && <>The solid upright line is the fix pushed {fmtDay(selected.fixedOn)}. </>}
@@ -296,13 +309,13 @@ export function HealthDetail({
                 ) : (
                   <>
                     <Fig>{fmtNum(moves.length)}</Fig> {moves.length === 1 ? "change" : "changes"}, <Fig>{fmtNum(withNew)}</Fig> in the same hour as a
-                    new project. A move with no new project is a deploy already in the score changing state, or one leaving it at{" "}
-                    {SCORE_WINDOW_DAYS} days old, which the last column marks. No push reaches either.
+                    new project. The cause is worked out from the hourly readings, since Railway shows no state per deploy; the figure is how likely it is.
+                    No push reaches a deploy already in the score.
                   </>
                 )}
               </p>
             </div>
-            {moves.length > 0 && <MovesTable moves={moves} />}
+            {moves.length > 0 && <MovesTable moves={moves} causes={fit?.moves ?? []} />}
           </div>
           <div className="min-w-0 space-y-2 max-lg:border-t max-lg:pt-4 lg:col-span-5 lg:border-l lg:pl-8">
             <div>
@@ -336,7 +349,19 @@ function moveReading(m: HealthMove) {
   return left.length ? left.join(" · ") : "no project change";
 }
 
-function MovesTable({ moves }: { moves: HealthMove[] }) {
+/** A cause no likelier than a coin toss is not one. */
+function cause(c: FitMove | undefined) {
+  if (!c || c.cause === "unclear" || c.chance < 0.5) return <span className="text-muted-foreground">can&apos;t tell</span>;
+  return (
+    <>
+      {moveCause(c)} <span className="text-muted-foreground tabular-nums">{Math.round(c.chance * 100)}%</span>
+    </>
+  );
+}
+
+function MovesTable({ moves, causes }: { moves: HealthMove[]; causes: FitMove[] }) {
+  // The API cuts its times to the second.
+  const causeAt = new Map(causes.map((c) => [Math.floor(Date.parse(c.at) / 1000), c]));
   return (
     <Table rows={moves.length} limit={50}>
       <TableHeader>
@@ -347,6 +372,7 @@ function MovesTable({ moves }: { moves: HealthMove[] }) {
             Points
           </TableHead>
           <TableHead>With it</TableHead>
+          <TableHead>Likely cause</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -358,6 +384,7 @@ function MovesTable({ moves }: { moves: HealthMove[] }) {
             </TableCell>
             <TableCell numeric>{signed(m.to - m.from)}</TableCell>
             <TableCell className={cn("text-xs", m.newProjects === 0 && !m.aged && "text-muted-foreground")}>{moveReading(m)}</TableCell>
+              <TableCell className="text-xs">{cause(causeAt.get(Math.floor(Date.parse(m.at) / 1000)))}</TableCell>
           </TableRow>
         ))}
       </TableBody>

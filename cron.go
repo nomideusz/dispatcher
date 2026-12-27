@@ -51,7 +51,10 @@ func scheduleAutoWithdraw(db *gorm.DB, spec string) error {
 	return nil
 }
 
-func startCrons(db *gorm.DB) *cron.Cron {
+// startCrons schedules the jobs and starts the first collection. warm runs after
+// that, not beside it: both read the whole snapshot history, and together they
+// need twice the memory.
+func startCrons(db *gorm.DB, warm func()) *cron.Cron {
 	// Fixed to UTC so withdrawal schedules fire at a predictable wall-clock
 	// time regardless of the host's timezone.
 	c := cron.New(
@@ -94,7 +97,10 @@ func startCrons(db *gorm.DB) *cron.Cron {
 	c.Start()
 	// Collect once at startup so the series has a point right away instead of
 	// waiting for the first tick.
-	go runTemplateSnapshots(db)
+	go func() {
+		runTemplateSnapshots(db)
+		warm()
+	}()
 	go runUpgradeCheck(db)
 	// Refresh pre-migration reads once so Copies can show the exact image tags.
 	var marketRows int64
@@ -205,11 +211,13 @@ func collectTemplateSnapshots(db *gorm.DB) error {
 	sampledAt := time.Now().UTC()
 	// One pass over the table for every template's latest row: a query per
 	// template scanned the whole table each time and, as it grew, ran the
-	// collector past its deadline on every tick (2026-12-06).
+	// collector past its deadline on every tick (2026-12-06). It picks the rows
+	// by id first: sorting whole rows needed several hundred MB.
 	var latest []TemplateSnapshot
 	if err := db.WithContext(ctx).Raw(`
-		SELECT * FROM template_snapshots
-		QUALIFY ROW_NUMBER() OVER (PARTITION BY template_id ORDER BY sampled_at DESC, id DESC) = 1`).
+		SELECT * FROM template_snapshots WHERE id IN (
+			SELECT id FROM template_snapshots
+			QUALIFY ROW_NUMBER() OVER (PARTITION BY template_id ORDER BY sampled_at DESC, id DESC) = 1)`).
 		Scan(&latest).Error; err != nil {
 		return fmt.Errorf("load previous snapshots: %w", err)
 	}

@@ -1,10 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log"
+	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -130,10 +133,37 @@ type NotificationTarget struct {
 	UpdatedAt       time.Time `json:"updatedAt"`
 }
 
+// dbMemory caps DuckDB's own memory. Left alone it takes 80% of the
+// container's limit, which beside the Go heap's GOMEMLIMIT was more than the
+// container had: the kernel killed the app on Yoga on 26 Dec 2026.
+// DB_MEMORY_LIMIT overrides it.
+const dbMemory = "350MB"
+
+// dbQueries is how many queries run at once; the rest wait. Any one of them
+// fits in dbMemory, but a page load beside the startup jobs didn't, and
+// DuckDB then fails the query. Two made the health check wait 13 seconds.
+// Code inside a transaction must use its tx: another query on db from there
+// can wait for the connection the transaction holds.
+const dbQueries = 3
+
 func openDB(dsn string) *gorm.DB {
 	db, err := gorm.Open(duckdb.Open(dsn), &gorm.Config{})
 	if err != nil {
 		log.Fatalf("open database %s: %v", dsn, err)
+	}
+	pool, err := db.DB()
+	if err != nil {
+		log.Fatalf("open database %s: %v", dsn, err)
+	}
+	pool.SetMaxOpenConns(dbQueries)
+	limit := cmp.Or(os.Getenv("DB_MEMORY_LIMIT"), dbMemory)
+	if err := db.Exec("SET memory_limit = '" + strings.ReplaceAll(limit, "'", "''") + "'").Error; err != nil {
+		log.Fatalf("limit database memory to %s: %v", limit, err)
+	}
+	// Hands freed memory back to the system. Without it the app sat at some
+	// 250 MB more than Go and DuckDB used.
+	if err := db.Exec("SET allocator_background_threads = true").Error; err != nil {
+		log.Fatalf("release database memory: %v", err)
 	}
 	if err := db.AutoMigrate(&RailwayCredentials{}, &TemplateSnapshot{}, &AutoWithdrawSettings{}, &NotificationTarget{}, &Payout{}, &ServiceImage{}, &ArchivedRepo{}, &TemplateKind{}, &TemplateOrigin{}, &TemplateFix{}, &TemplateUrgent{}, &TemplateUpgrade{}, &VerdictCheckpoint{}, &SignalCheckpoint{}, &MarketTemplate{}, &CandidateMark{}, &Proposal{}, &SearchRank{}, &SearchKeyword{}, &EarningSnapshot{}, &ReadmeLink{}, &AutoRun{}, &ResearchNote{}, &WatchedCreator{}, &MarketDay{}); err != nil {
 		log.Fatalf("migrate database: %v", err)

@@ -17,10 +17,8 @@ func main() {
 		dsn = "dispatcher.duckdb"
 	}
 	db := openDB(dsn)
-	startCrons(db)
-
 	fitter := &healthFitter{}
-	go fitter.warm(db)
+	startCrons(db, func() { fitter.warm(db) })
 
 	mux := http.NewServeMux()
 	auth := requireAuth(db)

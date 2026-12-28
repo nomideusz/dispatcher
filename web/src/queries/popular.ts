@@ -13,10 +13,12 @@ export interface PopularTemplate {
   recentProjects: number;
   /** Position in the selected category before search, shared across ties. */
   rank: number;
+  previousRank: number | null;
 }
 
 export interface Popular {
   fetchedAt: string | null;
+  previousDay: string | null;
   categories: { category: string; count: number }[];
   total: number;
   page: number;

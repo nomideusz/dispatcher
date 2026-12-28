@@ -73,6 +73,52 @@ func TestPopularTemplates(t *testing.T) {
 	}
 }
 
+func TestPopularPreviousRank(t *testing.T) {
+	db := rawTestDB(t)
+	handler := handlePopular(db)
+	at := time.Date(2026, 12, 27, 6, 20, 0, 0, time.UTC)
+	rows := []MarketTemplate{
+		{ID: "a", Name: "Renamed", Category: "AI", RecentProjects: 30, FetchedAt: at},
+		{ID: "b", Name: "Moved", Category: "AI", RecentProjects: 20, FetchedAt: at},
+		{ID: "c", Name: "New", Category: "AI", RecentProjects: 10, FetchedAt: at},
+	}
+	if err := db.Create(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := saveMarketDay(db, rows); err != nil {
+		t.Fatal(err)
+	}
+	if first := readPopular(t, handler, ""); first.PreviousDay != nil || first.Templates[0].PreviousRank != nil {
+		t.Fatalf("same day is not a comparison: %+v", first)
+	}
+	const day = "2026-12-25"
+	if err := db.Create(&[]MarketDay{
+		{Day: "2026-12-24", TemplateID: "c", Category: "AI", RecentProjects: 100},
+		{Day: day, TemplateID: "gone", Category: "AI", RecentProjects: 50},
+		{Day: day, TemplateID: "b", Category: "Tools", RecentProjects: 40},
+		{Day: day, TemplateID: "a", Name: "Original", Category: "AI", RecentProjects: 10},
+		{Day: day, TemplateID: "tie", Category: "AI", RecentProjects: 10},
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for query, want := range map[string]int{"?q=Renamed": 3, "?category=AI&q=Renamed": 2} {
+		got := readPopular(t, handler, query)
+		row := got.Templates[0]
+		if got.PreviousDay == nil || *got.PreviousDay != day || row.Rank != 1 || row.PreviousRank == nil || *row.PreviousRank != want {
+			t.Errorf("%s: expected previous rank %d on %s, got %+v", query, want, day, got)
+		}
+	}
+	if got := readPopular(t, handler, "?category=AI"); got.Templates[1].PreviousRank != nil || got.Templates[2].PreviousRank != nil {
+		t.Errorf("no prior position in AI: %+v", got)
+	}
+	for sort, first := range map[string]string{"previousRank": "b", "-previousRank": "a"} {
+		got := readPopular(t, handler, "?sort="+sort)
+		if got.Templates[0].ID != first || got.Templates[2].ID != "c" || got.Templates[2].PreviousRank != nil {
+			t.Errorf("sort %s: %+v", sort, got)
+		}
+	}
+}
+
 func TestPopularOwnership(t *testing.T) {
 	db := rawTestDB(t)
 	handler := handlePopular(db)

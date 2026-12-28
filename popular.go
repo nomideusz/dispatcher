@@ -22,6 +22,7 @@ type popularTemplate struct {
 	Health         *float64 `json:"health"`
 	RecentProjects int64    `json:"recentProjects"`
 	Rank           int      `json:"rank"`
+	PreviousRank   *int     `json:"previousRank"`
 }
 
 type popularCategory struct {
@@ -31,12 +32,13 @@ type popularCategory struct {
 }
 
 type popularResponse struct {
-	FetchedAt  *time.Time        `json:"fetchedAt"`
-	Categories []popularCategory `json:"categories"`
-	Total      int               `json:"total"`
-	Page       int               `json:"page"`
-	PageSize   int               `json:"pageSize"`
-	Templates  []popularTemplate `json:"templates"`
+	FetchedAt   *time.Time        `json:"fetchedAt"`
+	PreviousDay *string           `json:"previousDay"`
+	Categories  []popularCategory `json:"categories"`
+	Total       int               `json:"total"`
+	Page        int               `json:"page"`
+	PageSize    int               `json:"pageSize"`
+	Templates   []popularTemplate `json:"templates"`
 }
 
 // Keep every listing, including built-ins and same-name templates. Like
@@ -52,6 +54,7 @@ const popularListingsSQL = `WITH listings AS (
 // order, as on the Templates page. Missing scores and creators stay last.
 var popularSortColumns = map[string]string{
 	"rank":           "rank",
+	"previousRank":   "previous_rank",
 	"name":           "lower(coalesce(nullif(name, ''), code))",
 	"creator":        "lower(nullif(creator, ''))",
 	"category":       "lower(category)",
@@ -96,6 +99,12 @@ func handlePopular(db *gorm.DB) http.HandlerFunc {
 			}
 			if len(resp.Categories) > 0 {
 				resp.FetchedAt = &resp.Categories[0].FetchedAt
+				// Compare against the last saved UTC day before this snapshot.
+				// A missed day or a second fetch today must not change the baseline.
+				if err := tx.Raw("SELECT max(day) FROM market_days WHERE day < ?",
+					resp.FetchedAt.UTC().Format(time.DateOnly)).Scan(&resp.PreviousDay).Error; err != nil {
+					return err
+				}
 			}
 			for _, c := range resp.Categories {
 				if category == "" || category == c.Category {
@@ -111,20 +120,27 @@ func handlePopular(db *gorm.DB) http.HandlerFunc {
 			// As in ourMarketWorkspaces, use the whole marketplace to identify
 			// new listings from our workspace before their first hourly sample.
 			return tx.Raw(popularListingsSQL+`,
+				prior AS (
+					SELECT template_id, rank() OVER (ORDER BY recent_projects DESC) AS previous_rank
+					FROM market_days
+					WHERE day = ? AND (? = '' OR coalesce(nullif(trim(category), ''), 'Other') = ?)
+				),
 				sampled AS (SELECT DISTINCT template_id FROM template_snapshots),
 				our_workspaces AS (
 					SELECT workspace_id FROM listings
 					WHERE workspace_id <> '' AND id IN (SELECT template_id FROM sampled)
 				)
-				SELECT id, name, code, description, creator, category, health, recent_projects, rank,
+				SELECT id, name, code, description, creator, category, health, recent_projects, rank, previous_rank,
 					id IN (SELECT template_id FROM sampled) OR workspace_id IN (SELECT workspace_id FROM our_workspaces) AS ours
 				FROM (
 					SELECT *, rank() OVER (ORDER BY recent_projects DESC) AS rank
 					FROM listings WHERE ? = '' OR category = ?
 				) ranked
+				LEFT JOIN prior ON prior.template_id = ranked.id
 				WHERE matches
 				ORDER BY `+order+` NULLS LAST, rank, lower(name), code, id LIMIT ? OFFSET ?`,
-				search, category, category, popularPageSize, (resp.Page-1)*popularPageSize).Scan(&resp.Templates).Error
+				search, resp.PreviousDay, category, category, category, category,
+				popularPageSize, (resp.Page-1)*popularPageSize).Scan(&resp.Templates).Error
 		})
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})

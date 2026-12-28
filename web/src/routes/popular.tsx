@@ -1,13 +1,13 @@
 import { Tabs } from "@base-ui/react/tabs";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Fig, PageHeader, useUrlState } from "~/components/page";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHeader, TableRow, TableRowHead, TableSortHead } from "~/components/ui/table";
 import { HEALTH_FLOOR } from "~/lib/catalog";
-import { fmtDayTime, fmtNum } from "~/lib/format";
+import { fmtDay, fmtDayTime, fmtNum } from "~/lib/format";
 import { type Popular, type PopularTemplate, popularQuery } from "~/queries/popular";
 import type { Route } from "./+types/popular";
 
@@ -15,7 +15,7 @@ export function meta({}: Route.MetaArgs) {
   return [{ title: "Popular templates · Dispatcher" }];
 }
 
-const sortKeys = ["rank", "name", "creator", "category", "health", "recentProjects"] as const;
+const sortKeys = ["rank", "previousRank", "name", "creator", "category", "health", "recentProjects"] as const;
 type SortKey = (typeof sortKeys)[number];
 const defaultSort = "-recentProjects";
 
@@ -59,7 +59,10 @@ export default function PopularPage() {
 
   return (
     <main className="viz shell space-y-3 py-4 sm:space-y-5 sm:py-6">
-      <PageHeader title="Popular templates" sub="Ranked by projects created in the last 90 days.">
+      <PageHeader
+        title="Popular templates"
+        sub={`Ranked by projects created in the last 90 days.${data?.previousDay ? ` Previous ranks are from ${fmtDay(data.previousDay)}.` : ""}`}
+      >
         {data?.fetchedAt && (
           <p className="text-sm text-muted-foreground">
             Railway data as of <time dateTime={data.fetchedAt} className="tabular-nums">{fmtDayTime(data.fetchedAt)} UTC</time>
@@ -164,6 +167,20 @@ function Pager({ data, onPage, pending }: { data: Popular; onPage: (page: number
   );
 }
 
+function PreviousRank({ template: { rank, previousRank } }: { template: PopularTemplate }) {
+  if (previousRank == null) return <span aria-label="No previous rank">—</span>;
+  const change = previousRank - rank;
+  const Arrow = change > 0 ? ArrowUp : ArrowDown;
+  const movement = change === 0 ? "Unchanged" : `${change > 0 ? "Up" : "Down"} ${fmtNum(Math.abs(change))}`;
+  return (
+    <span className="inline-flex items-center gap-1 align-middle tabular-nums" title={movement}>
+      {change !== 0 && <Arrow aria-hidden className="size-3.5" />}
+      {fmtNum(previousRank)}
+      <span className="sr-only">, {movement}</span>
+    </span>
+  );
+}
+
 function Rankings({ templates, sort, onSort, pending }: {
   templates: PopularTemplate[];
   sort: string;
@@ -193,9 +210,10 @@ function Rankings({ templates, sort, onSort, pending }: {
       <TableHeader className="pointer-coarse:[&_button]:py-2">
         <TableRow>
           {head("rank", "Rank", "w-12 text-right", "Position by recent projects in this tab. Tied templates share a rank.")}
+          {head("previousRank", "Previous", "hidden w-22 text-right sm:table-cell", "Previous rank in this tab. Arrows show how the current rank moved. A dash means no prior rank.")}
           {head("name", "Template", "max-sm:pl-2")}
-          {head("creator", "Creator", "hidden w-1/5 md:table-cell")}
-          {head("category", "Category", "hidden w-1/6 md:table-cell")}
+          {head("creator", "Creator", "hidden w-1/6 md:table-cell lg:w-1/5")}
+          {head("category", "Category", "hidden w-1/7 md:table-cell lg:w-1/6")}
           {head("health", "Health", "w-16 max-sm:pl-1 sm:w-20", "Deploy health. Dash = unscored.")}
           {head("recentProjects", <>Recent{" "}<br className="sm:hidden" />projects</>, "w-18 max-sm:pl-1 sm:w-36")}
         </TableRow>
@@ -203,7 +221,7 @@ function Rankings({ templates, sort, onSort, pending }: {
       <TableBody>
         {pending ? (
           <TableRow>
-            <TableCell colSpan={6}><Skeleton role="status" aria-label="Loading popular templates" className="h-96 w-full" /></TableCell>
+            <TableCell colSpan={7}><Skeleton role="status" aria-label="Loading popular templates" className="h-96 w-full" /></TableCell>
           </TableRow>
         ) : templates.map((t) => (
           <TableRow key={t.id} className={t.ours ? "*:bg-chart-3/15" : undefined}>
@@ -214,6 +232,9 @@ function Rankings({ templates, sort, onSort, pending }: {
                   Ours
                 </span>
               )}
+            </TableCell>
+            <TableCell numeric className="hidden text-muted-foreground sm:table-cell">
+              <PreviousRank template={t} />
             </TableCell>
             <TableRowHead className="wrap-anywhere max-sm:pl-2">
               <a
@@ -227,6 +248,9 @@ function Rankings({ templates, sort, onSort, pending }: {
               </a>
               <span className="block text-xs text-muted-foreground md:hidden">
                 {t.category}{t.creator && ` · ${t.creator}`}
+              </span>
+              <span className="block text-xs text-muted-foreground sm:hidden">
+                Previous <PreviousRank template={t} />
               </span>
               {t.description && <span className="hidden truncate text-xs text-muted-foreground md:block" title={t.description}>{t.description}</span>}
             </TableRowHead>

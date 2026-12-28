@@ -217,14 +217,17 @@ Open **More → Popular templates** (`/popular`) to rank individual listings by
 recent projects across the full marketplace or within a Railway category.
 The daily snapshot includes built-in databases. Equal counts share a rank.
 Click a column header to sort all matching listings. Click again to reverse
-the order. Sorting and searching keep the rank in the selected tab. Health
+the order. Sorting and searching keep the rank in the selected tab.
+Previous shows the rank in that tab on the last saved day before the current
+snapshot. Arrows show the direction of movement. A dash means the listing had
+no rank in that tab on the comparison day. Health
 shows Railway's deploy score. Unscored listings show a dash and sort last
 in either direction when sorting by health.
 
 `dispatcherctl get '/api/popular?category=AI%2FML&page=2'` reads the same
 ranking, 50 listings per page. Omit `category` for all categories and use
 `q` to search. Category counts reflect the search across all tabs.
-Use `sort` with `rank`, `name`, `creator`, `category`, `health` or `recentProjects`.
+Use `sort` with `rank`, `previousRank`, `name`, `creator`, `category`, `health` or `recentProjects`.
 Prefix the field with `-` for descending order, as in `sort=-health`.
 The default is `-recentProjects`.
 

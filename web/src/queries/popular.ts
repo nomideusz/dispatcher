@@ -11,6 +11,8 @@ export interface PopularTemplate {
   category: string;
   health: number | null;
   recentProjects: number;
+  previousRecentProjects: number | null;
+  recentProjectsChange: number | null;
   /** Position in the selected category before search, shared across ties. */
   rank: number;
   previousRank: number | null;

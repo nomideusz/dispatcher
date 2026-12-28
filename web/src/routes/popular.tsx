@@ -15,7 +15,10 @@ export function meta({}: Route.MetaArgs) {
   return [{ title: "Popular templates · Dispatcher" }];
 }
 
-const sortKeys = ["rank", "previousRank", "name", "creator", "category", "health", "recentProjects"] as const;
+const sortKeys = [
+  "rank", "previousRank", "name", "creator", "category", "health",
+  "recentProjects", "previousRecentProjects", "recentProjectsChange",
+] as const;
 type SortKey = (typeof sortKeys)[number];
 const defaultSort = "-recentProjects";
 
@@ -61,7 +64,7 @@ export default function PopularPage() {
     <main className="viz shell space-y-3 py-4 sm:space-y-5 sm:py-6">
       <PageHeader
         title="Popular templates"
-        sub={`Ranked by projects created in the last 90 days.${data?.previousDay ? ` Previous ranks are from ${fmtDay(data.previousDay)}.` : ""}`}
+        sub={`Ranked by projects created in the last 90 days.${data?.previousDay ? ` Previous ranks and counts are from ${fmtDay(data.previousDay)}.` : ""}`}
       >
         {data?.fetchedAt && (
           <p className="text-sm text-muted-foreground">
@@ -122,7 +125,7 @@ export default function PopularPage() {
                 <Button variant="link" onClick={() => set({ category: null, page: null })}>View all categories</Button>
               </p>
             ) : (
-              <Tabs.Panel key={category} value={category} className="space-y-3 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Tabs.Panel key={category} value={category} className="space-y-3 outline-none focus-visible:ring-2 focus-visible:ring-ring max-[380px]:[&>[data-slot=table-box]]:-mx-2">
                 {data.total === 0 ? (
                   <p role="status" className="text-sm">
                     No matching templates{category && ` in ${category}`}.
@@ -181,6 +184,16 @@ function PreviousRank({ template: { rank, previousRank } }: { template: PopularT
   );
 }
 
+function ProjectChange({ change }: { change: number | null }) {
+  if (change == null) return <span className="text-muted-foreground">—</span>;
+  if (change === 0) return <span className="text-muted-foreground">0</span>;
+  return (
+    <span className={change > 0 ? "text-(--viz-up)" : "text-(--viz-down)"}>
+      {change > 0 ? "+" : "−"}{fmtNum(Math.abs(change))}
+    </span>
+  );
+}
+
 function Rankings({ templates, sort, onSort, pending }: {
   templates: PopularTemplate[];
   sort: string;
@@ -188,7 +201,7 @@ function Rankings({ templates, sort, onSort, pending }: {
   pending: boolean;
 }) {
   function head(key: SortKey, label: React.ReactNode, className?: string, hint?: string) {
-    const numeric = key === "health" || key === "recentProjects";
+    const numeric = key === "health" || key === "recentProjects" || key === "previousRecentProjects" || key === "recentProjectsChange";
     const direction = sort === key ? "ascending" : sort === `-${key}` ? "descending" : undefined;
     const desc = direction ? direction === "ascending" : numeric;
     return (
@@ -209,19 +222,21 @@ function Rankings({ templates, sort, onSort, pending }: {
       <caption className="sr-only">Railway templates ranked by recent projects. Equal counts share a rank. Searching and sorting keep the rank in the selected category.</caption>
       <TableHeader className="pointer-coarse:[&_button]:py-2">
         <TableRow>
-          {head("rank", "Rank", "w-12 text-right", "Position by recent projects in this tab. Tied templates share a rank.")}
-          {head("previousRank", "Previous", "hidden w-22 text-right sm:table-cell", "Previous rank in this tab. Arrows show how the current rank moved. A dash means no prior rank.")}
-          {head("name", "Template", "max-sm:pl-2")}
-          {head("creator", "Creator", "hidden w-1/6 md:table-cell lg:w-1/5")}
-          {head("category", "Category", "hidden w-1/7 md:table-cell lg:w-1/6")}
-          {head("health", "Health", "w-16 max-sm:pl-1 sm:w-20", "Deploy health. Dash = unscored.")}
-          {head("recentProjects", <>Recent{" "}<br className="sm:hidden" />projects</>, "w-18 max-sm:pl-1 sm:w-36")}
+          {head("rank", "Rank", "w-11 text-right sm:w-12", "Position by recent projects in this tab. Tied templates share a rank.")}
+          {head("previousRank", "Prev. rank", "hidden w-22 text-right sm:table-cell", "Previous rank in this tab. Arrows show how the current rank moved. A dash means no prior rank.")}
+          {head("name", "Template", "max-sm:pl-1.5")}
+          {head("creator", "Creator", "hidden w-1/6 lg:table-cell")}
+          {head("category", "Category", "hidden w-1/8 lg:table-cell")}
+          {head("health", "Health", "w-14 max-sm:pl-1 sm:w-20", "Deploy health. Dash = unscored.")}
+          {head("recentProjects", <>Recent{" "}<br className="xl:hidden" />projects</>, "w-17 max-sm:pl-1 sm:w-22 xl:w-32")}
+          {head("previousRecentProjects", <>Previous{" "}<br className="xl:hidden" />count</>, "hidden w-23 md:table-cell xl:w-32", "Recent projects in the previous snapshot, even if the category changed.")}
+          {head("recentProjectsChange", <>Net{" "}<br className="xl:hidden" />change</>, "w-15 max-sm:pl-1 sm:w-21 xl:w-28", "Change in the 90-day count. Older projects can leave the window as new ones enter. A dash means no previous count.")}
         </TableRow>
       </TableHeader>
       <TableBody>
         {pending ? (
           <TableRow>
-            <TableCell colSpan={7}><Skeleton role="status" aria-label="Loading popular templates" className="h-96 w-full" /></TableCell>
+            <TableCell colSpan={9}><Skeleton role="status" aria-label="Loading popular templates" className="h-96 w-full" /></TableCell>
           </TableRow>
         ) : templates.map((t) => (
           <TableRow key={t.id} className={t.ours ? "*:bg-chart-3/15" : undefined}>
@@ -236,7 +251,7 @@ function Rankings({ templates, sort, onSort, pending }: {
             <TableCell numeric className="hidden text-muted-foreground sm:table-cell">
               <PreviousRank template={t} />
             </TableCell>
-            <TableRowHead className="wrap-anywhere max-sm:pl-2">
+            <TableRowHead className="wrap-anywhere max-sm:pl-1.5">
               <a
                 href={`https://railway.com/deploy/${encodeURIComponent(t.code)}`}
                 target="_blank"
@@ -246,16 +261,16 @@ function Rankings({ templates, sort, onSort, pending }: {
                 {t.name || <code className="tabular-nums">{t.code}</code>}
                 <ArrowUpRight aria-hidden className="mt-0.5 size-3.5 shrink-0 max-[360px]:hidden" />
               </a>
-              <span className="block text-xs text-muted-foreground md:hidden">
+              <span className="block text-xs text-muted-foreground lg:hidden">
                 {t.category}{t.creator && ` · ${t.creator}`}
               </span>
               <span className="block text-xs text-muted-foreground sm:hidden">
-                Previous <PreviousRank template={t} />
+                Prev. rank <PreviousRank template={t} />
               </span>
               {t.description && <span className="hidden truncate text-xs text-muted-foreground md:block" title={t.description}>{t.description}</span>}
             </TableRowHead>
-            <TableCell className="hidden wrap-anywhere md:table-cell">{t.creator || "—"}</TableCell>
-            <TableCell className="hidden wrap-anywhere md:table-cell">{t.category}</TableCell>
+            <TableCell className="hidden wrap-anywhere lg:table-cell">{t.creator || "—"}</TableCell>
+            <TableCell className="hidden wrap-anywhere lg:table-cell">{t.category}</TableCell>
             <TableCell numeric className="max-sm:pl-1">
               {t.health == null ? (
                 <><span aria-hidden className="text-muted-foreground">—</span><span className="sr-only">Unscored</span></>
@@ -263,7 +278,18 @@ function Rankings({ templates, sort, onSort, pending }: {
                 <span className={t.health < HEALTH_FLOOR ? "text-(--viz-critical)" : undefined}>{Math.round(t.health)}%</span>
               )}
             </TableCell>
-            <TableCell numeric className="font-semibold max-sm:pl-1">{fmtNum(t.recentProjects)}</TableCell>
+            <TableCell numeric className="max-sm:pl-1">
+              <span className="font-semibold">{fmtNum(t.recentProjects)}</span>
+              <span className="block text-xs text-muted-foreground md:hidden">
+                <span className="font-sans">was </span>{t.previousRecentProjects == null ? "—" : fmtNum(t.previousRecentProjects)}
+              </span>
+            </TableCell>
+            <TableCell numeric className="hidden text-muted-foreground md:table-cell">
+              {t.previousRecentProjects == null ? "—" : fmtNum(t.previousRecentProjects)}
+            </TableCell>
+            <TableCell numeric className="font-medium max-sm:pl-1">
+              <ProjectChange change={t.recentProjectsChange} />
+            </TableCell>
           </TableRow>
         ))}
       </TableBody>

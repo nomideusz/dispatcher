@@ -88,7 +88,8 @@ func TestPopularPreviousRank(t *testing.T) {
 	if err := saveMarketDay(db, rows); err != nil {
 		t.Fatal(err)
 	}
-	if first := readPopular(t, handler, ""); first.PreviousDay != nil || first.Templates[0].PreviousRank != nil {
+	if first := readPopular(t, handler, ""); first.PreviousDay != nil || first.Templates[0].PreviousRank != nil ||
+		first.Templates[0].PreviousRecentProjects != nil || first.Templates[0].RecentProjectsChange != nil {
 		t.Fatalf("same day is not a comparison: %+v", first)
 	}
 	const day = "2026-12-25"
@@ -108,14 +109,36 @@ func TestPopularPreviousRank(t *testing.T) {
 			t.Errorf("%s: expected previous rank %d on %s, got %+v", query, want, day, got)
 		}
 	}
-	if got := readPopular(t, handler, "?category=AI"); got.Templates[1].PreviousRank != nil || got.Templates[2].PreviousRank != nil {
+	got := readPopular(t, handler, "?category=AI")
+	if got.Templates[1].PreviousRank != nil || got.Templates[2].PreviousRank != nil {
 		t.Errorf("no prior position in AI: %+v", got)
 	}
-	for sort, first := range map[string]string{"previousRank": "b", "-previousRank": "a"} {
+	for i, previous := range []int64{10, 40} {
+		row := got.Templates[i]
+		if row.PreviousRecentProjects == nil || *row.PreviousRecentProjects != previous ||
+			row.RecentProjectsChange == nil || *row.RecentProjectsChange != row.RecentProjects-previous {
+			t.Errorf("wrong project comparison for %s", row.ID)
+		}
+	}
+	if row := got.Templates[2]; row.PreviousRecentProjects != nil || row.RecentProjectsChange != nil {
+		t.Error("new listing should have no comparison")
+	}
+	for sort, first := range map[string]string{
+		"previousRank": "b", "-previousRank": "a",
+		"previousRecentProjects": "a", "-previousRecentProjects": "b",
+		"recentProjectsChange": "b", "-recentProjectsChange": "a",
+	} {
 		got := readPopular(t, handler, "?sort="+sort)
 		if got.Templates[0].ID != first || got.Templates[2].ID != "c" || got.Templates[2].PreviousRank != nil {
 			t.Errorf("sort %s: %+v", sort, got)
 		}
+	}
+	if err := db.Create(&MarketDay{Day: day, TemplateID: "c", Category: "AI", RecentProjects: 0}).Error; err != nil {
+		t.Fatal(err)
+	}
+	row := readPopular(t, handler, "?q=New").Templates[0]
+	if row.PreviousRecentProjects == nil || *row.PreviousRecentProjects != 0 || row.RecentProjectsChange == nil || *row.RecentProjectsChange != 10 {
+		t.Error("a previous count of zero should still yield a change")
 	}
 }
 

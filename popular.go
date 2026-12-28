@@ -12,17 +12,19 @@ import (
 const popularPageSize = 50
 
 type popularTemplate struct {
-	ID             string   `json:"id"`
-	Name           string   `json:"name"`
-	Code           string   `json:"code"`
-	Description    string   `json:"description"`
-	Creator        string   `json:"creator"`
-	Ours           bool     `json:"ours"`
-	Category       string   `json:"category"`
-	Health         *float64 `json:"health"`
-	RecentProjects int64    `json:"recentProjects"`
-	Rank           int      `json:"rank"`
-	PreviousRank   *int     `json:"previousRank"`
+	ID                     string   `json:"id"`
+	Name                   string   `json:"name"`
+	Code                   string   `json:"code"`
+	Description            string   `json:"description"`
+	Creator                string   `json:"creator"`
+	Ours                   bool     `json:"ours"`
+	Category               string   `json:"category"`
+	Health                 *float64 `json:"health"`
+	RecentProjects         int64    `json:"recentProjects"`
+	PreviousRecentProjects *int64   `json:"previousRecentProjects"`
+	RecentProjectsChange   *int64   `json:"recentProjectsChange"`
+	Rank                   int      `json:"rank"`
+	PreviousRank           *int     `json:"previousRank"`
 }
 
 type popularCategory struct {
@@ -53,13 +55,15 @@ const popularListingsSQL = `WITH listings AS (
 // Only these expressions can enter ORDER BY. A leading minus reverses the
 // order, as on the Templates page. Missing scores and creators stay last.
 var popularSortColumns = map[string]string{
-	"rank":           "rank",
-	"previousRank":   "previous_rank",
-	"name":           "lower(coalesce(nullif(name, ''), code))",
-	"creator":        "lower(nullif(creator, ''))",
-	"category":       "lower(category)",
-	"health":         "health",
-	"recentProjects": "recent_projects",
+	"rank":                   "rank",
+	"previousRank":           "previous_rank",
+	"name":                   "lower(coalesce(nullif(name, ''), code))",
+	"creator":                "lower(nullif(creator, ''))",
+	"category":               "lower(category)",
+	"health":                 "health",
+	"recentProjects":         "recent_projects",
+	"previousRecentProjects": "previous_recent_projects",
+	"recentProjectsChange":   "recent_projects_change",
 }
 
 func handlePopular(db *gorm.DB) http.HandlerFunc {
@@ -119,11 +123,18 @@ func handlePopular(db *gorm.DB) http.HandlerFunc {
 			// position. Ties share a rank and have a stable order across pages.
 			// As in ourMarketWorkspaces, use the whole marketplace to identify
 			// new listings from our workspace before their first hourly sample.
+			// A category move keeps the listing's previous project count,
+			// but only listings already in this tab had a rank here.
 			return tx.Raw(popularListingsSQL+`,
 				prior AS (
-					SELECT template_id, rank() OVER (ORDER BY recent_projects DESC) AS previous_rank
-					FROM market_days
-					WHERE day = ? AND (? = '' OR coalesce(nullif(trim(category), ''), 'Other') = ?)
+					SELECT template_id, recent_projects AS previous_recent_projects,
+						(? = '' OR coalesce(nullif(trim(category), ''), 'Other') = ?) AS in_tab
+					FROM market_days WHERE day = ?
+				),
+				prior_ranked AS (
+					SELECT template_id, previous_recent_projects,
+						CASE WHEN in_tab THEN rank() OVER (PARTITION BY in_tab ORDER BY previous_recent_projects DESC) END AS previous_rank
+					FROM prior
 				),
 				sampled AS (SELECT DISTINCT template_id FROM template_snapshots),
 				our_workspaces AS (
@@ -131,15 +142,16 @@ func handlePopular(db *gorm.DB) http.HandlerFunc {
 					WHERE workspace_id <> '' AND id IN (SELECT template_id FROM sampled)
 				)
 				SELECT id, name, code, description, creator, category, health, recent_projects, rank, previous_rank,
+					previous_recent_projects, recent_projects - previous_recent_projects AS recent_projects_change,
 					id IN (SELECT template_id FROM sampled) OR workspace_id IN (SELECT workspace_id FROM our_workspaces) AS ours
 				FROM (
 					SELECT *, rank() OVER (ORDER BY recent_projects DESC) AS rank
 					FROM listings WHERE ? = '' OR category = ?
 				) ranked
-				LEFT JOIN prior ON prior.template_id = ranked.id
+				LEFT JOIN prior_ranked ON prior_ranked.template_id = ranked.id
 				WHERE matches
 				ORDER BY `+order+` NULLS LAST, rank, lower(name), code, id LIMIT ? OFFSET ?`,
-				search, resp.PreviousDay, category, category, category, category,
+				search, category, category, resp.PreviousDay, category, category,
 				popularPageSize, (resp.Page-1)*popularPageSize).Scan(&resp.Templates).Error
 		})
 		if err != nil {

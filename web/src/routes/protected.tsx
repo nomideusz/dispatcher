@@ -134,7 +134,16 @@ const MAINTENANCE = [
 ] as const;
 
 const MORE_GROUPS = [
-  { title: "Analysis", pages: [["/patterns", "Patterns"], ["/candidates", "Candidates"], ["/research", "Research"], ["/race", "Race"]] },
+  {
+    title: "Analysis",
+    pages: [
+      ["/patterns", "Patterns"],
+      ["/popular", "Popular templates"],
+      ["/candidates", "Candidates"],
+      ["/research", "Research"],
+      ["/race", "Race"],
+    ],
+  },
 ] as const;
 
 // Match Tailwind's sm breakpoint. Only mount links in one place so the

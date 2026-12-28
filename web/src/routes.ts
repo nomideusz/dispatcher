@@ -8,6 +8,7 @@ export default [
     route("health", "routes/health.tsx"),
     route("upgrades", "routes/upgrades.tsx"),
     route("patterns", "routes/patterns.tsx"),
+    route("popular", "routes/popular.tsx"),
     route("candidates", "routes/candidates.tsx"),
     route("search", "routes/search.tsx"),
     route("race", "routes/race.tsx"),

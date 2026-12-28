@@ -52,6 +52,7 @@ func main() {
 	mux.Handle("PUT /api/templates/{id}/fixed", auth(handleSetTemplateFix(db)))
 	mux.Handle("PUT /api/templates/{id}/upgraded", auth(handleSetTemplateUpgraded(db)))
 	mux.Handle("PUT /api/templates/{id}/urgent", auth(handleSetTemplateUrgent(db)))
+	mux.Handle("GET /api/popular", auth(handlePopular(db)))
 	mux.Handle("GET /api/candidates", auth(handleCandidates(db)))
 	mux.Handle("PUT /api/candidates/{key}", auth(handleMarkCandidate(db)))
 	mux.Handle("GET /api/proposals", auth(handleProposals(db)))

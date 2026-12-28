@@ -95,8 +95,8 @@ Checked against live data:
   stopped project stays in it, but Railway now and then takes one out, so
   the count can dip. **New projects** are its rise over a period.
 - **Recent projects** (`Template.recentProjects`, the public page's "Recent
-  Projects"): projects created in the last 90 days. Search demand, the
-  Candidates page and the Research page count these.
+  Projects"): projects created in the last 90 days. Popular templates,
+  Search demand, Candidates and Research count these.
 - **Active projects** (`Template.activeProjects`, the public page's "Active
   Projects"): those projects still up. Search sorts by it inside a health
   band.
@@ -210,6 +210,17 @@ after excluding four built-ins. The API reports rank ranges across ties
 for both sorts, including positions below the eight visible slots.
 A rise in projects can itself improve rank. These comparisons cannot
 attribute any particular deployment to a search or listing edit.
+
+## Popular templates
+
+Open **More → Popular templates** (`/popular`) to rank individual listings by
+recent projects across the full marketplace or within a Railway category.
+The daily snapshot includes built-in databases. Equal counts share a rank.
+Searching for a template name, code or creator keeps the rank in the selected tab.
+
+`dispatcherctl get '/api/popular?category=AI%2FML&page=2'` reads the same
+ranking, 50 listings per page. Omit `category` for all categories and use
+`q` to search. Category counts reflect the search across all tabs.
 
 ## Copies
 

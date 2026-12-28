@@ -12,14 +12,16 @@ import (
 const popularPageSize = 50
 
 type popularTemplate struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	Code           string `json:"code"`
-	Description    string `json:"description"`
-	Creator        string `json:"creator"`
-	Category       string `json:"category"`
-	RecentProjects int64  `json:"recentProjects"`
-	Rank           int    `json:"rank"`
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	Code           string   `json:"code"`
+	Description    string   `json:"description"`
+	Creator        string   `json:"creator"`
+	Ours           bool     `json:"ours"`
+	Category       string   `json:"category"`
+	Health         *float64 `json:"health"`
+	RecentProjects int64    `json:"recentProjects"`
+	Rank           int      `json:"rank"`
 }
 
 type popularCategory struct {
@@ -40,16 +42,39 @@ type popularResponse struct {
 // Keep every listing, including built-ins and same-name templates. Like
 // Research, file a missing Railway category under Other.
 const popularListingsSQL = `WITH listings AS (
-	SELECT id, name, code, description, creator, recent_projects, fetched_at,
+	SELECT id, name, code, description, creator, workspace_id, health, recent_projects, fetched_at,
 		coalesce(nullif(trim(category), ''), 'Other') AS category,
 		contains(lower(concat_ws(' ', name, code, creator)), lower(?)) AS matches
 	FROM market_templates
 )`
 
+// Only these expressions can enter ORDER BY. A leading minus reverses the
+// order, as on the Templates page. Missing scores and creators stay last.
+var popularSortColumns = map[string]string{
+	"rank":           "rank",
+	"name":           "lower(coalesce(nullif(name, ''), code))",
+	"creator":        "lower(nullif(creator, ''))",
+	"category":       "lower(category)",
+	"health":         "health",
+	"recentProjects": "recent_projects",
+}
+
 func handlePopular(db *gorm.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		params := r.URL.Query()
 		category, search := params.Get("category"), strings.TrimSpace(params.Get("q"))
+		sort := params.Get("sort")
+		if sort == "" {
+			sort = "-recentProjects"
+		}
+		order, ok := popularSortColumns[strings.TrimPrefix(sort, "-")]
+		if !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown sort column"})
+			return
+		}
+		if strings.HasPrefix(sort, "-") {
+			order += " DESC"
+		}
 		page := 1
 		if v := params.Get("page"); v != "" {
 			n, err := strconv.Atoi(v)
@@ -83,13 +108,22 @@ func handlePopular(db *gorm.DB) http.HandlerFunc {
 			}
 			// Search within the ranking so finding a template preserves its
 			// position. Ties share a rank and have a stable order across pages.
-			return tx.Raw(popularListingsSQL+`
-				SELECT id, name, code, description, creator, category, recent_projects, rank
+			// As in ourMarketWorkspaces, use the whole marketplace to identify
+			// new listings from our workspace before their first hourly sample.
+			return tx.Raw(popularListingsSQL+`,
+				sampled AS (SELECT DISTINCT template_id FROM template_snapshots),
+				our_workspaces AS (
+					SELECT workspace_id FROM listings
+					WHERE workspace_id <> '' AND id IN (SELECT template_id FROM sampled)
+				)
+				SELECT id, name, code, description, creator, category, health, recent_projects, rank,
+					id IN (SELECT template_id FROM sampled) OR workspace_id IN (SELECT workspace_id FROM our_workspaces) AS ours
 				FROM (
 					SELECT *, rank() OVER (ORDER BY recent_projects DESC) AS rank
 					FROM listings WHERE ? = '' OR category = ?
 				) ranked
-				WHERE matches ORDER BY rank, lower(name), code, id LIMIT ? OFFSET ?`,
+				WHERE matches
+				ORDER BY `+order+` NULLS LAST, rank, lower(name), code, id LIMIT ? OFFSET ?`,
 				search, category, category, popularPageSize, (resp.Page-1)*popularPageSize).Scan(&resp.Templates).Error
 		})
 		if err != nil {

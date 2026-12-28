@@ -216,11 +216,17 @@ attribute any particular deployment to a search or listing edit.
 Open **More → Popular templates** (`/popular`) to rank individual listings by
 recent projects across the full marketplace or within a Railway category.
 The daily snapshot includes built-in databases. Equal counts share a rank.
-Searching for a template name, code or creator keeps the rank in the selected tab.
+Click a column header to sort all matching listings. Click again to reverse
+the order. Sorting and searching keep the rank in the selected tab. Health
+shows Railway's deploy score. Unscored listings show a dash and sort last
+in either direction when sorting by health.
 
 `dispatcherctl get '/api/popular?category=AI%2FML&page=2'` reads the same
 ranking, 50 listings per page. Omit `category` for all categories and use
 `q` to search. Category counts reflect the search across all tabs.
+Use `sort` with `rank`, `name`, `creator`, `category`, `health` or `recentProjects`.
+Prefix the field with `-` for descending order, as in `sort=-health`.
+The default is `-recentProjects`.
 
 ## Copies
 

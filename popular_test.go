@@ -73,13 +73,83 @@ func TestPopularTemplates(t *testing.T) {
 	}
 }
 
+func TestPopularOwnership(t *testing.T) {
+	db := rawTestDB(t)
+	handler := handlePopular(db)
+	if err := db.Create(&[]TemplateSnapshot{
+		{TemplateID: "known"}, {TemplateID: "legacy"},
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&[]MarketTemplate{
+		{ID: "known", WorkspaceID: "ours", Creator: "Two Workspaces", Category: "Storage"},
+		{ID: "new", Name: "Fresh", WorkspaceID: "ours", Creator: "Two Workspaces", Category: "AI"},
+		{ID: "other", WorkspaceID: "theirs", Creator: "Two Workspaces", Category: "AI"},
+		{ID: "legacy"}, {ID: "unknown"},
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	all := readPopular(t, handler, "")
+	want := map[string]bool{"known": true, "new": true, "legacy": true}
+	if all.Total != 5 {
+		t.Fatalf("unexpected total: %d", all.Total)
+	}
+	for _, row := range all.Templates {
+		if row.Ours != want[row.ID] {
+			t.Errorf("%s: ours = %t", row.ID, row.Ours)
+		}
+	}
+	// The sampled listing is outside both the category and search results.
+	if got := readPopular(t, handler, "?category=AI&q=fresh"); got.Total != 1 || !got.Templates[0].Ours {
+		t.Fatalf("filtered ownership: %+v", got)
+	}
+}
+
+func TestPopularSorting(t *testing.T) {
+	db := rawTestDB(t)
+	handler := handlePopular(db)
+	if err := db.Create(&[]MarketTemplate{
+		{ID: "a", Name: "Zebra", Creator: "alice", Category: "Storage", RecentProjects: 30},
+		{ID: "b", Name: "apple", Creator: "Bob", Category: "Web", RecentProjects: 20, Health: pointerTo(0.0)},
+		{ID: "c", Name: "Cherry", Category: "AI", RecentProjects: 10, Health: pointerTo(98.5)},
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for sort, want := range map[string]string{
+		"rank": "abc", "-rank": "cba", "recentProjects": "cba", "-recentProjects": "abc",
+		"name": "bca", "-name": "acb", "creator": "abc", "-creator": "bac",
+		"category": "cab", "-category": "bac", "health": "bca", "-health": "cba",
+	} {
+		rows := readPopular(t, handler, "?sort="+sort).Templates
+		got := ""
+		for _, row := range rows {
+			got += row.ID
+			if row.Rank != int(row.ID[0]-'a')+1 {
+				t.Errorf("sort %s changed rank: %+v", sort, row)
+			}
+		}
+		if got != want {
+			t.Errorf("sort %s: got %s, want %s", sort, got, want)
+		}
+	}
+	rows := readPopular(t, handler, "?sort=health").Templates
+	if rows[0].Health == nil || *rows[0].Health != 0 || rows[1].Health == nil || *rows[1].Health != 98.5 || rows[2].Health != nil {
+		t.Errorf("expected 0, 98.5 and unscored health: %+v", rows)
+	}
+	rec := httptest.NewRecorder()
+	handler(rec, httptest.NewRequest(http.MethodGet, "/api/popular?sort=unknown", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid sort: %d", rec.Code)
+	}
+}
+
 func TestPopularPages(t *testing.T) {
 	db := rawTestDB(t)
 	handler := handlePopular(db)
 	var rows []MarketTemplate
 	for i := popularPageSize; i >= 0; i-- {
 		id := fmt.Sprintf("%03d", i)
-		rows = append(rows, MarketTemplate{ID: id, Code: id, Name: "Same", Category: "New category", RecentProjects: 2})
+		rows = append(rows, MarketTemplate{ID: id, Code: id, Name: "Same", Category: "New category", RecentProjects: 2, Health: pointerTo(float64(i))})
 	}
 	if err := db.Create(&rows).Error; err != nil {
 		t.Fatal(err)
@@ -92,6 +162,9 @@ func TestPopularPages(t *testing.T) {
 	}
 	if got := readPopular(t, handler, "?page=999"); got.Page != 2 {
 		t.Fatalf("page past the end: %+v", got)
+	}
+	if got := readPopular(t, handler, "?sort=-health&page=2"); len(got.Templates) != 1 || got.Templates[0].ID != "000" {
+		t.Fatalf("sort before pagination: %+v", got)
 	}
 	rec := httptest.NewRecorder()
 	handler(rec, httptest.NewRequest(http.MethodGet, "/api/popular?page=-1", nil))

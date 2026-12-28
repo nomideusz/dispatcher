@@ -7,7 +7,9 @@ export interface PopularTemplate {
   code: string;
   description: string;
   creator: string;
+  ours: boolean;
   category: string;
+  health: number | null;
   recentProjects: number;
   /** Position in the selected category before search, shared across ties. */
   rank: number;
@@ -22,11 +24,11 @@ export interface Popular {
   templates: PopularTemplate[];
 }
 
-export const popularQuery = (category: string, q: string, page: number) =>
+export const popularQuery = (category: string, q: string, page: number, sort: string) =>
   queryOptions({
-    queryKey: ["popular", category, q, page],
+    queryKey: ["popular", category, q, page, sort],
     queryFn: ({ signal }) =>
-      api.get("popular", { signal, searchParams: { category, q, page } }).json<Popular>(),
+      api.get("popular", { signal, searchParams: { category, q, page, sort } }).json<Popular>(),
     // Keep the tabs mounted while a different page of results loads.
     placeholderData: keepPreviousData,
     staleTime: 5 * 60_000,

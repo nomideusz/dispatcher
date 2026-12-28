@@ -1,11 +1,12 @@
 import { Tabs } from "@base-ui/react/tabs";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Fig, PageHeader, useUrlState } from "~/components/page";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableRowHead } from "~/components/ui/table";
+import { Table, TableBody, TableCell, TableHeader, TableRow, TableRowHead, TableSortHead } from "~/components/ui/table";
+import { HEALTH_FLOOR } from "~/lib/catalog";
 import { fmtDayTime, fmtNum } from "~/lib/format";
 import { type Popular, type PopularTemplate, popularQuery } from "~/queries/popular";
 import type { Route } from "./+types/popular";
@@ -14,15 +15,21 @@ export function meta({}: Route.MetaArgs) {
   return [{ title: "Popular templates · Dispatcher" }];
 }
 
+const sortKeys = ["rank", "name", "creator", "category", "health", "recentProjects"] as const;
+type SortKey = (typeof sortKeys)[number];
+const defaultSort = "-recentProjects";
+
 export default function PopularPage() {
   const [params, set] = useUrlState();
   const category = params.get("category") ?? "";
   const q = params.get("q") ?? "";
   const page = Number(params.get("page"));
+  const requestedSort = params.get("sort") ?? defaultSort;
+  const sort = sortKeys.includes(requestedSort.replace(/^-/, "") as SortKey) ? requestedSort : defaultSort;
   const [search, setSearch] = useState(q);
   const results = useRef<HTMLDivElement>(null);
   const { data, isPending, isError, isFetching, isPlaceholderData, refetch } = useQuery(
-    popularQuery(category, q, Number.isSafeInteger(page) && page > 0 ? page : 1),
+    popularQuery(category, q, Number.isSafeInteger(page) && page > 0 ? page : 1, sort),
   );
 
   // Follow links back to a different search on the same route.
@@ -38,6 +45,12 @@ export default function PopularPage() {
     set({ page: next === 1 ? null : String(next) });
     results.current?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
+  }
+
+  function changeSort(next: string) {
+    set({ sort: next === defaultSort ? null : next, page: null });
+    // A sticky header can be clicked far down the page.
+    if (results.current && results.current.getBoundingClientRect().top < 0) results.current.scrollIntoView();
   }
 
   const categories = data?.categories ?? [];
@@ -95,10 +108,10 @@ export default function PopularPage() {
               onChange={(e) => setSearch(e.target.value)}
               className="h-9 w-full border border-input bg-background px-3 text-base outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring sm:w-72 sm:text-sm"
             />
-            {!isPlaceholderData && data.total > 0 && <Pager data={data} onPage={changePage} />}
+            {data.total > 0 && <Pager data={data} onPage={changePage} pending={isPlaceholderData} />}
           </div>
-          <div ref={results} tabIndex={-1} className="outline-none" aria-busy={isPlaceholderData}>
-            {isPlaceholderData ? (
+          <div ref={results} tabIndex={-1} className="scroll-mt-14 outline-none" aria-busy={isPlaceholderData}>
+            {isPlaceholderData && data.total === 0 ? (
               <Skeleton role="status" aria-label="Loading popular templates" className="h-96 w-full" />
             ) : !known ? (
               <p role="status" className="text-sm">
@@ -113,9 +126,9 @@ export default function PopularPage() {
                     <Button variant="link" onClick={() => setSearch("")}>Clear search</Button>
                   </p>
                 ) : (
-                  <Rankings templates={data.templates} />
+                  <Rankings templates={data.templates} sort={sort} onSort={changeSort} pending={isPlaceholderData} />
                 )}
-                {data.total > data.pageSize && <Pager data={data} onPage={changePage} />}
+                {!isPlaceholderData && data.total > data.pageSize && <Pager data={data} onPage={changePage} />}
               </Tabs.Panel>
             )}
           </div>
@@ -125,11 +138,11 @@ export default function PopularPage() {
   );
 }
 
-function Pager({ data, onPage }: { data: Popular; onPage: (page: number) => void }) {
+function Pager({ data, onPage, pending }: { data: Popular; onPage: (page: number) => void; pending?: boolean }) {
   const { page, pageSize, total, templates } = data;
   const start = (page - 1) * pageSize;
   return (
-    <div className="flex items-center justify-end gap-3 text-sm text-muted-foreground max-sm:w-full max-sm:justify-between">
+    <div inert={pending} className="flex items-center justify-end gap-3 text-sm text-muted-foreground max-sm:w-full max-sm:justify-between inert:invisible">
       <span role="status">
         {total > pageSize ? (
           <><Fig>{fmtNum(start + 1)}–{fmtNum(start + templates.length)}</Fig> of <Fig>{fmtNum(total)}</Fig></>
@@ -151,33 +164,58 @@ function Pager({ data, onPage }: { data: Popular; onPage: (page: number) => void
   );
 }
 
-function Rankings({ templates }: { templates: PopularTemplate[] }) {
+function Rankings({ templates, sort, onSort, pending }: {
+  templates: PopularTemplate[];
+  sort: string;
+  onSort: (sort: string) => void;
+  pending: boolean;
+}) {
+  function head(key: SortKey, label: React.ReactNode, className?: string, hint?: string) {
+    const numeric = key === "health" || key === "recentProjects";
+    const direction = sort === key ? "ascending" : sort === `-${key}` ? "descending" : undefined;
+    const desc = direction ? direction === "ascending" : numeric;
+    return (
+      <TableSortHead
+        numeric={numeric}
+        className={className}
+        hint={hint}
+        sort={direction}
+        onSort={() => onSort(desc ? `-${key}` : key)}
+      >
+        {label}
+      </TableSortHead>
+    );
+  }
+
   return (
     <Table className="table-fixed">
-      <caption className="sr-only">Railway templates by recent projects. Equal counts share a rank. Search keeps the rank in the selected category.</caption>
-      <TableHeader>
+      <caption className="sr-only">Railway templates ranked by recent projects. Equal counts share a rank. Searching and sorting keep the rank in the selected category.</caption>
+      <TableHeader className="pointer-coarse:[&_button]:py-2">
         <TableRow>
-          <TableHead
-            className="w-10 text-right sm:w-12"
-            hint="Position in the selected tab. Tied templates share a rank. Searching keeps those positions."
-          >
-            Rank
-          </TableHead>
-          <TableHead>Template</TableHead>
-          <TableHead className="hidden w-1/5 md:table-cell">Creator</TableHead>
-          <TableHead className="hidden w-1/6 md:table-cell">Category</TableHead>
-          <TableHead numeric aria-sort="descending" className="w-28 text-foreground sm:w-36">
-            <span className="inline-flex items-end gap-1 whitespace-normal">
-              Recent projects <ArrowDown aria-hidden className="mb-0.5 size-3 shrink-0" />
-            </span>
-          </TableHead>
+          {head("rank", "Rank", "w-12 text-right", "Position by recent projects in this tab. Tied templates share a rank.")}
+          {head("name", "Template", "max-sm:pl-2")}
+          {head("creator", "Creator", "hidden w-1/5 md:table-cell")}
+          {head("category", "Category", "hidden w-1/6 md:table-cell")}
+          {head("health", "Health", "w-16 max-sm:pl-1 sm:w-20", "Deploy health. Dash = unscored.")}
+          {head("recentProjects", <>Recent{" "}<br className="sm:hidden" />projects</>, "w-18 max-sm:pl-1 sm:w-36")}
         </TableRow>
       </TableHeader>
       <TableBody>
-        {templates.map((t) => (
-          <TableRow key={t.id}>
-            <TableCell numeric className="text-muted-foreground">{fmtNum(t.rank)}</TableCell>
-            <TableRowHead className="wrap-anywhere">
+        {pending ? (
+          <TableRow>
+            <TableCell colSpan={6}><Skeleton role="status" aria-label="Loading popular templates" className="h-96 w-full" /></TableCell>
+          </TableRow>
+        ) : templates.map((t) => (
+          <TableRow key={t.id} className={t.ours ? "*:bg-chart-3/15" : undefined}>
+            <TableCell numeric className="text-muted-foreground">
+              {fmtNum(t.rank)}
+              {t.ours && (
+                <span className="mt-0.5 ml-auto block w-fit bg-foreground px-1 font-sans text-xs font-semibold text-background">
+                  Ours
+                </span>
+              )}
+            </TableCell>
+            <TableRowHead className="wrap-anywhere max-sm:pl-2">
               <a
                 href={`https://railway.com/deploy/${encodeURIComponent(t.code)}`}
                 target="_blank"
@@ -185,7 +223,7 @@ function Rankings({ templates }: { templates: PopularTemplate[] }) {
                 className="inline-flex max-w-full items-start gap-0.5 align-top font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {t.name || <code className="tabular-nums">{t.code}</code>}
-                <ArrowUpRight aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+                <ArrowUpRight aria-hidden className="mt-0.5 size-3.5 shrink-0 max-[360px]:hidden" />
               </a>
               <span className="block text-xs text-muted-foreground md:hidden">
                 {t.category}{t.creator && ` · ${t.creator}`}
@@ -194,7 +232,14 @@ function Rankings({ templates }: { templates: PopularTemplate[] }) {
             </TableRowHead>
             <TableCell className="hidden wrap-anywhere md:table-cell">{t.creator || "—"}</TableCell>
             <TableCell className="hidden wrap-anywhere md:table-cell">{t.category}</TableCell>
-            <TableCell numeric className="font-semibold">{fmtNum(t.recentProjects)}</TableCell>
+            <TableCell numeric className="max-sm:pl-1">
+              {t.health == null ? (
+                <><span aria-hidden className="text-muted-foreground">—</span><span className="sr-only">Unscored</span></>
+              ) : (
+                <span className={t.health < HEALTH_FLOOR ? "text-(--viz-critical)" : undefined}>{Math.round(t.health)}%</span>
+              )}
+            </TableCell>
+            <TableCell numeric className="font-semibold max-sm:pl-1">{fmtNum(t.recentProjects)}</TableCell>
           </TableRow>
         ))}
       </TableBody>

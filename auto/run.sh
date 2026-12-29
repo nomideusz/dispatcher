@@ -195,18 +195,18 @@ case "$JOB" in
     done
     exit 0 ;;
   resend) resend; echo "$(find "$UNPOSTED" -type f 2>/dev/null | wc -l) run(s) still not posted"; exit 0 ;;
-  scout) LIMIT=90m; WAIT=7200; NEEDS_GH=0 ;;
-  monitor) LIMIT=45m; WAIT=7200; NEEDS_GH=0 ;;
-  build) LIMIT=5h; WAIT=7200; NEEDS_GH=1 ;;
-  publish) LIMIT=3h; WAIT=0; NEEDS_GH=1 ;;
-  upgrades) LIMIT=90m; WAIT=7200; NEEDS_GH=0 ;;
-  recheck) LIMIT=90m; WAIT=7200; NEEDS_GH=0 ;;
-  alpha) LIMIT=3h; WAIT=7200; NEEDS_GH=1 ;;
+  scout) LIMIT=90m; NEEDS_GH=0 ;;
+  monitor) LIMIT=45m; NEEDS_GH=0 ;;
+  build) LIMIT=5h; NEEDS_GH=1 ;;
+  publish) LIMIT=3h; NEEDS_GH=1 ;;
+  upgrades) LIMIT=90m; NEEDS_GH=0 ;;
+  recheck) LIMIT=90m; NEEDS_GH=0 ;;
+  alpha) LIMIT=3h; NEEDS_GH=1 ;;
   once-*)
     case "${JOB#once-}" in *[!a-z0-9-]* | "") echo "bad one-off name: '$JOB'"; exit 2 ;; esac
     BRIEF="$AUTO/jobs/once/${JOB#once-}.md"
     [ -f "$BRIEF" ] || { echo "no brief for $JOB: $BRIEF (already done?)"; exit 0; }
-    LIMIT=4h; WAIT=7200; NEEDS_GH=1 ;;
+    LIMIT=4h; NEEDS_GH=1 ;;
   *) echo "unknown job: '$JOB' (ping idle doctor status resend scout monitor build publish upgrades recheck alpha)"; exit 2 ;;
 esac
 
@@ -237,6 +237,26 @@ record() { # STATUS [EXIT_CODE] [RETRY_EPOCH] [SUMMARY]
   fi
 }
 
+# One job runs at a time and the rest queue. A machine that was off or asleep starts every missed
+# job at once, so the wait must outlast a whole build (5 h) or those jobs are lost for the day.
+# Wait plus LIMIT must fit in the starters' own time limits (win/tasks.ps1, hp/dispatcher-auto@.service).
+WAIT=21600
+QUEUE="$STATE/queue"
+# The short jobs leave a ticket while they wait, and the build lets them go first: scout feeds
+# it, and a health check shouldn't wait hours for it. Tickets only set the order, the lock
+# decides; one left by a power cut is ignored once its process is gone, and after 3 h anyway.
+short_job_waits() {
+  local t
+  for t in "$QUEUE"/*; do
+    [ -f "$t" ] && kill -0 "${t##*-}" 2>/dev/null && return 0
+  done
+  return 1
+}
+let_short_jobs_pass() {
+  local waited=0
+  sleep "${DISPATCHER_AUTO_SETTLE:-30}" # jobs started in the same moment need time to queue
+  while [ "$waited" -lt 10800 ] && short_job_waits; do sleep 5; waited=$((waited + 5)); done
+}
 # Read the owed session under the lock: a previous run can finish on Codex while we wait.
 take_lock() {
   local answer=""
@@ -249,8 +269,18 @@ take_lock() {
     flock -w "$WAIT" 9
   fi
 }
-if ! take_lock; then
-  say "$JOB skipped: another job holds the lock"; record skipped 75 "" "Skipped: another job held the lock for $((WAIT / 60)) minutes."; exit 75
+ticket=""
+case "$JOB" in
+  scout | monitor | publish | upgrades | recheck)
+    ticket="$QUEUE/$JOB-$$"
+    mkdir -p "$QUEUE" && : > "$ticket"
+    trap 'rm -f "$ticket"' EXIT ;;
+  build) let_short_jobs_pass ;;
+esac
+take_lock; locked=$?
+[ -z "$ticket" ] || rm -f "$ticket"
+if [ "$locked" -ne 0 ]; then
+  say "$JOB skipped: another job holds the lock"; record skipped 75 "" "Skipped: another job held the lock for $((WAIT / 3600)) hours."; exit 75
 fi
 
 # A run owed after a usage limit: the file's first line is the session to resume, empty when

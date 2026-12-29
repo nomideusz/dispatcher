@@ -5,6 +5,7 @@ runner="$(cd "$(dirname "$0")" && pwd)/run.sh"
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
 unset SSH_ORIGINAL_COMMAND DISPATCHER_AUTO_MODEL
+export DISPATCHER_AUTO_SETTLE=0
 export HOME="$root" CLAUDE_CODE_OAUTH_TOKEN=fake
 auto="$HOME/dev/apps/dispatcher/auto"
 state="$HOME/.local/state/dispatcher-auto"
@@ -184,4 +185,29 @@ sleep 1
 run build ok ok 0
 grep -q 'monitor ok$' "$HOME/records"
 test -z "$(ls "$state/unposted")"
+
+# Missed jobs all start at once: none is skipped, and the build lets the short ones go first.
+: > "$HOME/records"
+mkdir -p "$state/queue"; : > "$state/queue/monitor-99999999" # left by a power cut
+if [ "$(uname -o)" = Msys ]; then
+  coproc HOLD { exec python -X utf8 -I "$auto/win/lock.py" "$state/lock" 0; }
+  read -r _ <&"${HOLD[0]}"
+  release() { eval "exec ${HOLD[1]}>&-"; }
+else
+  exec 8>"$state/lock"; flock 8
+  release() { exec 8>&-; }
+fi
+queued() { SSH_ORIGINAL_COMMAND="$1" DISPATCHER_AUTO_SETTLE=2 CLAUDE=ok CODEX=ok bash "$runner" >/dev/null; }
+queued build 8>&- & b=$!
+queued monitor 8>&- & m=$!
+queued scout 8>&- & s=$!
+sleep 4
+test ! -s "$HOME/records"
+release
+wait $b; wait $m; wait $s
+test "$(grep -c ' ok$' "$HOME/records")" = 3
+if grep -q 'skipped' "$HOME/records"; then exit 1; fi
+grep ' ok$' "$HOME/records" | tail -1 | grep -q 'build ok$'
+test "$(ls "$state/queue")" = monitor-99999999
+echo "ok missed jobs queue"
 echo "all passed"

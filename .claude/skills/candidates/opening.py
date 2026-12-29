@@ -3,8 +3,8 @@
 
     python3 -I .claude/skills/candidates/opening.py "open webui" metabase ...
 
-Reads Railway's public search and each result's listing, including languages
-and category. Estimates position using the ranking observations from
+Reads Railway's public search for each keyword, then each result's health and
+active projects, and applies the ranking rule from
 docs/research/railway-search-ranking.md: text tier, then health band (100 >
 75-99 > unscored > under 75), then active projects. A new template named
 exactly for the keyword is tier 0. It starts unscored, since no deploy counts
@@ -12,12 +12,11 @@ toward a score yet, and once someone else's deploy comes up healthy it is a
 tier-0 100 with few active projects. Our own deploys never start a score
 (tested 8-9 Nov 2026).
 
-It also checks who holds the keyword's exact slug. A slug is first-come, and
+It also says whether the keyword's exact slug is free. A slug is first-come, and
 an unpublished template keeps its code. An exact slug lifts a template to tier 0
 only if its name has the keyword's words ("router" and "autonomous", 9 Nov), and
 even then a tier-2 rival at exactly 100 can beat it ("ubuntu terminal", 9 Nov).
 """
-from collections import Counter
 import importlib.util
 import json
 import os
@@ -25,7 +24,6 @@ import re
 import sys
 import time
 import urllib.request
-from urllib.parse import urlencode
 
 G = "https://backboard.railway.com/graphql/v2"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -52,7 +50,8 @@ def gql(query, variables):
 
 
 def slug_owner(q):
-    """Find a public owner. An old deploy route may still shadow a missing code."""
+    """The template holding the keyword's exact slug (published or not), or None
+    when it's free. Railway answers "Template not found" for a free code."""
     slug = re.sub(r"[^a-z0-9]+", "-", q.lower()).strip("-")
     body = json.dumps({"query": "query($c:String!){template(code:$c){name creator{name}}}", "variables": {"c": slug}}).encode()
     req = urllib.request.Request(G, body, {"content-type": "application/json", "user-agent": "dispatcher-candidates"})
@@ -75,9 +74,7 @@ def read(q, n=10):
     rows = [e["node"] for e in gql("query($q:String!){templateSearch(query:$q){edges{node{code name}}}}", {"q": q})["templateSearch"]["edges"]][:n]
     for r in rows:
         time.sleep(0.7)
-        r.update(gql("""query($c:String!){template(code:$c){
-            description category languages health activeProjects isVerified creator{name}
-        }}""", {"c": r["code"]})["template"] or {})
+        r.update(gql("query($c:String!){template(code:$c){health activeProjects isVerified creator{name}}}", {"c": r["code"]})["template"] or {})
         r["tier"] = tier(q, r["name"], r["code"])
     return rows
 
@@ -106,11 +103,6 @@ def main():
             print(f"  #{i:<2} tier {r['tier']}  health {h if h is not None else '-':>4}  active projects {r.get('activeProjects') or 0:>6}"
                   f"  {r['name'][:50]}  ({r['code']}, {(r.get('creator') or {}).get('name') or '?'}"
                   + (", verified)" if r.get("isVerified") else ")"))
-            print(f"      {check.listing_note(q, r)}")
-        categories = Counter(r.get("category") or "Unknown" for r in rows)
-        if categories:
-            print("  Live search: " + ", ".join(f"{c} {n}/{len(rows)}" for c, n in categories.most_common()))
-        print(f"  Compare by recent projects: https://dispatcher.zaur.app/popular?{urlencode({'q': q})}")
         t0 = [r for r in rows if r["tier"] == 0]
         at100 = [r for r in t0 if r.get("health") is not None and r["health"] >= 100]
         print(f"  tier 0: {len(t0)} listings, {len(at100)} at 100"
@@ -120,7 +112,7 @@ def main():
               f" #{where(rows, 100, 20)} at 100 with 20 active projects")
         try:
             slug, owner = slug_owner(q)
-            print(f"  slug `{slug}`: " + (f"no public owner, require a 404 for /deploy/{slug}?x=1" if owner is None
+            print(f"  slug `{slug}`: " + ("free, claim it" if owner is None
                   else f"taken by {owner['name'][:40]} ({(owner.get('creator') or {}).get('name') or '?'})"))
         except Exception as e:  # the slug line is extra; never lose the ranking over it
             print(f"  slug: couldn't check ({e})")

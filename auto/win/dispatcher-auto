@@ -38,7 +38,7 @@ schedule() {
 }
 after_publish() { # EXIT_CODE
   schedule || return 0
-  # 75: another job held the lock. Anything else still due waits for the 6-hourly check.
+  # 75: it gave up waiting for another job to end. Anything else still due waits for the 6-hourly check.
   [ "$1" -ne 75 ] || once publish-at-slot $(($(date +%s) + 900))
 }
 

@@ -7,7 +7,6 @@ next run (days or weeks later) can say what moved. --dry-run skips the save.
 """
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -47,53 +46,23 @@ UPGRADE_EVERY = 7  # days between upgrade pushes before the section is due
 # ~/dev/railway-templates/publish.py logs each one; the folder is synced between machines.
 TEMPLATES_DIR = os.environ.get("RAILWAY_TEMPLATES") or os.path.expanduser("~/dev/railway-templates")
 DAILY_NEW = 3
-TIERS = ("exact name, or slug + words in name", "name starts with it", "name has the words", "incomplete name match")
-
-
-def words(text):
-    return re.findall(r"[^\W_]+", (text or "").lower())
-
-
-def matched(terms, text):
-    """Positions covered by this field. Only the final term can be a prefix."""
-    tokens = words(text)
-    return {i for i, term in enumerate(terms)
-            if term in tokens or (i == len(terms) - 1 and any(w.startswith(term) for w in tokens))}
-
-
-def listing_note(query, row):
-    """Describe the listing and flag terms found only through category or languages."""
-    category, languages = row.get("category"), row.get("languages")
-    rank = row.get("categoryRank")
-    label = (category or "?") + (f" #{rank} by recent projects" if rank else "")
-    detected = "unknown" if languages is None else ", ".join(languages) or "none"
-    label += f" · languages {detected}"
-    terms = words(query)
-    # Longer queries can return partial matches. Don't claim a field was
-    # necessary when we lack data or cannot account for the whole query.
-    if not 1 <= len(terms) <= 2 or languages is None or not category or row.get("description") is None:
-        return label
-    text = matched(terms, " ".join(row.get(k) or "" for k in ("name", "code", "description")))
-    cat = matched(terms, category)
-    lang = matched(terms, " ".join(languages))
-    if len(text | cat | lang) == len(terms):
-        for field, unique in (("category", cat - text - lang), ("language", lang - text - cat)):
-            if unique:
-                label += f" · {field} alone covers " + ", ".join(terms[i] for i in sorted(unique))
-    return label
+TIERS = ("exact name, or slug + words in name", "name starts with it", "name has the words", "slug/description only")
 
 
 def tier(query, name, code):
-    """Estimated name tier for a result. A match through other fields
-    (slug, description, category, languages) alone doesn't establish a boost."""
+    """Railway's text tier for one result (docs/research/railway-search-ranking.md):
+    0 name is the query, or the slug is and the name has every word, 1 name
+    starts with it, 2 name has every word, 3 only the slug or description
+    matches. A slug equal to the query under a name without its words is only
+    tier 3 (LiteLLM on `router`, 9 Nov)."""
     q = query.lower().strip()
     n = (name or "").lower()
     # A " | tagline" makes the name longer than the query: tier 1, not 0.
-    terms = words(q)
-    has_words = bool(terms) and len(matched(terms, n)) == len(terms)
-    if n == q or ((code or "").lower() == "-".join(terms) and has_words):
+    words = n.replace("|", " ").replace("-", " ").split()
+    has_words = all(any(w.startswith(x) for w in words) for x in q.split())
+    if n == q or ((code or "") == q.replace(" ", "-") and has_words):
         return 0
-    if n.startswith(q) and has_words:
+    if n.startswith(q):
         return 1
     if has_words:
         return 2
@@ -817,27 +786,10 @@ def upgrade_queue(upgrades, n=15):
         print(f"  … {len(lead) - n} more")
 
 
-def our_listings():
-    """Get category ranks and detected languages only for the detailed search report."""
-    listings = {}
-    page, stamp = 1, None
-    try:
-        while True:
-            data = get("get", f"/api/popular?ours=1&page={page}")
-            if data["page"] != page or (page > 1 and data["fetchedAt"] != stamp):
-                raise ValueError("catalog changed during paging")
-            stamp = data["fetchedAt"]
-            listings.update((r["id"], r) for r in data["templates"])
-            if page * data["pageSize"] >= data["total"]:
-                return listings
-            page += 1
-    except (SystemExit, OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError):
-        print("  Popular templates unavailable. Showing search positions without category or language data.")
-        return {}
-
-
-def search_why(search, timeline, n=12, listings=None):
-    """Compare likely ranking factors and show discovery fields separately."""
+def search_why(search, timeline, n=12):
+    """For each own keyword where ours isn't #1, why: our tier and health
+    band against the templates above it. Tier beats band, band beats running
+    deploys, so the first line that differs is the reason."""
     ts = {t["templateId"]: t for t in timeline["templates"]}
     rows = []
     for k in search["keywords"]:
@@ -845,7 +797,7 @@ def search_why(search, timeline, n=12, listings=None):
             continue
         mine = next((r for r in k["top"] if r["ours"]), None)
         if mine is None:
-            rows.append((k["demand"], f"    {k['query']}: none of ours in the top {k['results']} (check all five fields and live search)"))
+            rows.append((k["demand"], f"    {k['query']}: none of ours in the top {k['results']} (check the name and slug match it)"))
             continue
         t = ts.get(mine["templateId"], {})
         ours = tier(k["query"], mine["name"], mine["code"])
@@ -853,16 +805,12 @@ def search_why(search, timeline, n=12, listings=None):
         better = [r for r in above if tier(k["query"], r["name"], r["code"]) < ours]
         if better:
             why = f"{len(better)} above have a better tier ({TIERS[tier(k['query'], better[0]['name'], better[0]['code'])]}: {better[0]['name']})"
-        elif all(tier(k["query"], r["name"], r["code"]) == ours for r in above):
-            why = f"same tier as the {len(above)} above: compare health bands and active projects"
         else:
-            why = "tier alone doesn't explain the order, check live results"
-        listing = (listings or {}).get(mine["templateId"])
-        note = f"\n      {listing_note(k['query'], listing)}" if listing else ""
+            why = f"same tier as the {len(above)} above: health band, then active projects"
         rows.append((k["demand"], f"    {k['query']} #{mine['position']}  demand {k['demand']:,}: ours {TIERS[ours]}, health {band(t)},"
-                     f" {t.get('activeProjects') or 0} active projects; {why}{note}"))
+                     f" {t.get('activeProjects') or 0} active projects; {why}"))
     rows.sort(key=lambda r: -r[0])
-    print(f"  own keywords not at #1 ({len(rows)}), biggest first. Estimated order: tier > health band > active projects")
+    print(f"  own keywords not at #1 ({len(rows)}), biggest first; tier > health band > active projects:")
     for _, line in rows[:n]:
         print(line)
     if len(rows) > n:
@@ -985,7 +933,7 @@ def only(section, f, last, data):
         upgrade_queue(data["upgrades"])
     elif section == "search":
         show_search(f, last)
-        search_why(data["search"], data["timeline"], listings=our_listings())
+        search_why(data["search"], data["timeline"])
         search_detail(data["search"])
     elif section == "candidates":
         show_publish_slots()

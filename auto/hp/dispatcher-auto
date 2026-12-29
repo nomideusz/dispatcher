@@ -66,8 +66,7 @@ schedule() {
 
 after_publish() {
   schedule "$(pop next 2>/dev/null)" || return 0
-  # Missed timers can fire together when hp boots. Publish returns 75
-  # without waiting if another job got the lock first.
+  # 75: it gave up waiting for another job to end.
   if [ "$1" -eq 75 ]; then
     log "publish: another job holds the lock; retrying in 15 minutes"
     publish_at "$(($(date +%s) + 900))"

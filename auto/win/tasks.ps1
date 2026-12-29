@@ -19,7 +19,7 @@ function Set-JobTask([string]$Job, $Trigger) {
         -Argument "--headless `"$env:ProgramFiles\Git\bin\bash.exe`" -l `"$script`" $Job"
     # A missed run starts when the machine is back, and a short power cut doesn't stop one.
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries `
-        -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 11) -MultipleInstances IgnoreNew
+        -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 17) -MultipleInstances IgnoreNew
     $me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
     $principal = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited
     Register-ScheduledTask -TaskPath $folder -TaskName $Job -Action $action -Trigger $Trigger `

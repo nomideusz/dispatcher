@@ -5,4 +5,4 @@ After=network-online.target
 [Service]
 Type=oneshot
 ExecStart=%h/.local/bin/dispatcher-auto %i
-TimeoutStartSec=7h
+TimeoutStartSec=17h

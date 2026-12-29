@@ -15,8 +15,7 @@ import datetime, json, os, re, sys, time
 LIST = "publish-approved.txt"
 LOG = "publish-log.jsonl"
 DAY = datetime.timedelta(hours=24)
-# publish.py holds the limit (Railway's 3 new templates per 24 h); it isn't imported because
-# it reads the Railway login at import time, and hp has none.
+# Read the limit directly so this offline scheduler stays independent of the publishing code.
 try:
     DAILY_NEW = int(re.search(r"^DAILY_NEW = (\d+)", open("publish.py").read(), re.M).group(1))
 except Exception:

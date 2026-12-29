@@ -27,6 +27,9 @@ type MarketTemplate struct {
 	Name      string
 	Code      string
 	Category  string
+	// Languages is the list Railway shows on the listing. An empty list
+	// means none reported. NULL marks a snapshot taken before we collected it.
+	Languages []string `gorm:"serializer:json"`
 	Creator   string
 	// WorkspaceID tells creators apart: many share a name ("My Projects").
 	WorkspaceID    string
@@ -84,7 +87,7 @@ var seedSkips = []string{
 const marketQuery = `query($after: String) {
 	templates(first: 500, after: $after) {
 		pageInfo { hasNextPage endCursor }
-		edges { node { id name code category description workspaceId isVerified projects activeProjects recentProjects health createdAt creator { name } readme serializedConfig } }
+		edges { node { id name code category languages description workspaceId isVerified projects activeProjects recentProjects health createdAt creator { name } readme serializedConfig } }
 	}
 }`
 
@@ -106,6 +109,7 @@ func fetchMarket(ctx context.Context, ours map[string]bool) ([]MarketTemplate, e
 						Name           string    `json:"name"`
 						Code           string    `json:"code"`
 						Category       *string   `json:"category"`
+						Languages      []string  `json:"languages"`
 						Description    *string   `json:"description"`
 						WorkspaceID    *string   `json:"workspaceId"`
 						Verified       bool      `json:"isVerified"`
@@ -134,6 +138,10 @@ func fetchMarket(ctx context.Context, ours map[string]bool) ([]MarketTemplate, e
 				Projects: n.Projects, Health: n.Health, Verified: n.Verified, CreatedAt: n.CreatedAt, OurRepo: signals[n.ID].firstRepo()}
 			if n.Category != nil {
 				t.Category = *n.Category
+			}
+			t.Languages = n.Languages
+			if t.Languages == nil {
+				t.Languages = []string{}
 			}
 			if n.Description != nil {
 				t.Description = *n.Description

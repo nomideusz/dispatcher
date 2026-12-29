@@ -102,11 +102,11 @@ func startCrons(db *gorm.DB, warm func()) *cron.Cron {
 		warm()
 	}()
 	go runUpgradeCheck(db)
-	// Refresh pre-migration reads once so Copies can show the exact image tags.
+	// Refresh pre-migration reads once for image tags and detected languages.
 	var marketRows int64
 	var searchRows int64
 	db.Model(&SearchRank{}).Count(&searchRows)
-	if db.Model(&MarketTemplate{}).Where("copy_evidence IS NOT NULL").Count(&marketRows); marketRows == 0 {
+	if db.Model(&MarketTemplate{}).Where("copy_evidence IS NOT NULL AND languages IS NOT NULL").Count(&marketRows); marketRows == 0 {
 		// Search keywords come partly from the market, so search after it.
 		go func() {
 			runMarketFetch(db)

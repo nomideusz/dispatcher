@@ -3,9 +3,36 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestFetchMarketLanguages(t *testing.T) {
+	old := client
+	defer func() { client = old }()
+	client = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		var payload struct{ Query string }
+		if err := json.NewDecoder(req.Body).Decode(&payload); err != nil || !strings.Contains(payload.Query, "languages") {
+			t.Fatalf("market request missing languages: %v, %s", err, payload.Query)
+		}
+		return testHTTPResponse(req, 200, `{"data":{"templates":{"edges":[
+			{"node":{"id":"a","languages":["Python","Dockerfile"]}},
+			{"node":{"id":"b","languages":[]}},{"node":{"id":"c","languages":null}}
+		]}}}`), nil
+	})}
+	rows, err := fetchMarket(t.Context(), nil)
+	if err != nil || len(rows) != 3 || !slices.Equal(rows[0].Languages, []string{"Python", "Dockerfile"}) {
+		t.Fatalf("market languages: %+v, %v", rows, err)
+	}
+	for _, row := range rows[1:] {
+		if row.Languages == nil || len(row.Languages) != 0 {
+			t.Fatalf("expected a known empty list for %s", row.ID)
+		}
+	}
+}
 
 func TestMarketKey(t *testing.T) {
 	for name, want := range map[string]string{

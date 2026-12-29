@@ -216,8 +216,30 @@ attribute any particular deployment to a search or listing edit.
 Open **More → Popular templates** (`/popular`) to rank individual listings by
 recent projects across the full marketplace or within a Railway category.
 The daily snapshot includes built-in databases. Equal counts share a rank.
-Click a column header to sort all matching listings. Click again to reverse
-the order. Sorting and searching keep the rank in the selected tab.
+In **All**, Category rank estimates where someone browsing that category
+would find the listing. In a category tab, Rank already shows that position.
+Click a sortable column header to sort all matches. Click again to reverse
+the order. Sorting and filtering preserve both ranks.
+
+Choose a detected language to see templates where Railway reports it, even
+when the name omits it. The menu counts listings across the whole marketplace.
+A listing can appear under several languages. **None reported** includes
+listings with an empty language list. **Ours only** limits the table and
+tab counts to our listings.
+
+Try `n8n` in the search box. **Catalog matches** looks for that text in a
+name, code or creator. If the latest daily search has results for the exact
+keyword, **Railway results** shows those listings, including matches through
+other fields. The position under each name comes from that search. The table
+still sorts by recent projects unless you choose another sort.
+
+**Top categories** counts the first ten matches by recent projects across
+all categories and creators, using the selected source and language. It also
+shows the first ten Railway search positions before any filters. Each line
+uses the number available if fewer than ten qualify. Compare those groups
+with our own category ranks before moving a listing. They cannot tell us
+which route brought in a project.
+
 Prev. rank shows the rank in that tab on the last saved day before the current
 snapshot. Arrows show the direction of movement. A dash means the listing had
 no rank in that tab on the comparison day.
@@ -232,8 +254,10 @@ in either direction when sorting by health.
 
 `dispatcherctl get '/api/popular?category=AI%2FML&page=2'` reads the same
 ranking, 50 listings per page. Omit `category` for all categories and use
-`q` to search. Category counts reflect the search across all tabs.
-Use `sort` with `rank`, `previousRank`, `name`, `creator`, `category`, `health`,
+`q` to search. Add `source=railway` to select the saved results for `q`,
+`language=Python` or `language=none` for the language filter, and `ours=1`
+for our workspace. Category counts reflect these filters across all tabs.
+Use `sort` with `rank`, `previousRank`, `name`, `creator`, `category`, `categoryRank`, `health`,
 `recentProjects`, `previousRecentProjects` or `recentProjectsChange`.
 Prefix the field with `-` for descending order. For example,
 `sort=-recentProjectsChange` puts the largest net increases first.

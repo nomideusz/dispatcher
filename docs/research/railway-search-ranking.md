@@ -9,12 +9,12 @@ Research of 8 November 2026. It covers what Railway's marketplace search matches
 
 ## The short version
 
-1. **Search matches four fields: the name, the slug, the description and the category.** It does not match the readme, tags or creator. (The category was missed until 15 Nov, see the category note under the tiers.) Each query word matches the start of a word, so "supa" finds Supabase and "upabase" finds nothing. There is no stemming, no typo tolerance and no stopword list.
+1. **Search matches the name, slug, description, category and detected languages.** A query can draw words from different fields. In the [29 December tests](#languages-and-categories-29-december-2026), only the last word of a two-word query accepted a prefix. A language can put a listing in the results even when its name and description never mention it.
 2. **The order is a near-strict sort: text tier first, then health band, then active projects.** The text tiers are:
    1. name *is* the query, or the slug is and the name has the query's words;
    2. name starts with it;
    3. name contains the words;
-   4. slug or description only.
+   4. matches outside the name. The November model measured the slug and description. It did not estimate a separate weight for languages or categories.
 
    The health bands, best first:
    1. exactly 100;
@@ -46,18 +46,51 @@ The first four positions take 67% of a keyword's recent projects: #1 29.7%, #2 1
 
 | Field | Matched? | Evidence |
 |---|---|---|
-| Name | yes | every result |
+| Name | yes | all of the first 20 results for `Python` included it in the name |
 | Slug (code, split on `-`) | yes | 8 of 8 slug-only words found their template ("wonder" → `hopeful-wonder`) |
 | Description | yes | 12 of 12 description-only words found their template |
 | Readme | **no** | 0 of 12 readme-only words |
 | Tags | **no** | 0 of 8 tag-only words (only 192 templates have tags) |
 | Creator name | **no** | 0 of 12 |
-| Category | **no** | |
+| Category | yes | 34 results for `Dockerfile Bot` matched `bot` only through the Bots category |
+| Detected languages | yes | 885 results for `Python` matched only through Railway’s `languages` field |
 
-- **Matching rules.** Word prefixes, case-insensitive. "postgre" finds PostgreSQL and "base" finds Baserow, but "base" does not find Supabase. "databases" does not match "database", and "pstgres" finds nothing. "the" is searched like any other word.
+- **Matching rules.** A single word can match a word prefix, ignoring case. "postgre" finds PostgreSQL and "base" finds Baserow, but "base" does not find Supabase. "databases" does not match "database", and "pstgres" finds nothing. "the" is searched like any other word.
 - **Multi-word queries.** Templates matching every word come first. After them Railway appends a looser fallback: plain "Redis" for "redis ha", every "Linux Desktop | …" for "linux desktop i3". The fallback rule isn't a simple OR, and it sits below the all-word matches (median relative position 0.63 against 0.42).
 
-So a readme can be written purely for users. Only the name, the slug and roughly the first line of the description (the description field) reach search.
+### Languages and categories, 29 December 2026
+
+**[OpenWA](https://railway.com/deploy/openwa) ranked #2 for `Dockerfile Bots`.** Neither word appears in its name, slug, description or README. Railway lists Dockerfile under programming languages and Bots under category. Its [GitHub repository](https://api.github.com/repos/two-workspaces/openwa/languages) reports Dockerfile as its only language.
+
+Between 01:01 and 01:04 UTC, I read Railway’s `templateSearch` in batches of 50 and joined the results by template ID to 8,679 public listings. For each query below, matching across all five fields recovered the exact set of returned IDs. The next two columns after Results count listings that lose a match when we exclude the indicated field. The last column counts listings common to both groups.
+
+| Query | Results | Needed language | Needed category | Needed both |
+| --- | ---: | ---: | ---: | ---: |
+| `Python` | 975 | 885 | 0 | 0 |
+| `Python Bot` | 72 | 53 | 12 | 12 |
+| `Bot Python` | 51 | 33 | 0 | 0 |
+| `Python Bots` | 58 | 41 | 51 | 34 |
+| `Python Starters` | 112 | 91 | 112 | 91 |
+| `Dockerfile Bot` | 123 | 123 | 34 | 34 |
+| `Bot Dockerfile` | 73 | 73 | 0 | 0 |
+| `Dockerfile Bots` | 102 | 102 | 86 | 86 |
+| `JavaScript Bot` | 87 | 83 | 22 | 22 |
+
+**Word order changes which listings qualify.** Split each field into lowercase alphanumeric words. For these two-word searches the first term had to match a whole word. The last term could be a prefix. So `Python Bot` included 21 more listings than `Bot Python`, 12 of them through the Bots category alone for the second word. `Bot Pytho` found the same 51 IDs as `Bot Python`. Both `Pytho Bot` and the typo `Docerfile Bot` returned zero. Longer queries can include partial matches. For example, only 49 of 739 results for `Python Dockerfile Bot` matched all three words.
+
+**The singular and plural give us different competitors.** Our [Discord](https://railway.com/deploy/discord) and [Telegram](https://railway.com/deploy/telegram-bot-python) Python bots ranked #3 and #5 for `Python Bot`, then #1 and #2 for `Python Bots`. Both list Bots as their category. The [Python Telegram Bot](https://railway.com/deploy/python-telegram-bot) in Starters ranked #1 for `Python`, `Dockerfile Bot` and `Python Starters` and #4 for `Python Bot`. It was absent from `Python Bots` even though its README mentions “bots”.
+
+**Matching and ranking are separate questions.** Of our 41 results for `Python`, 34 depended on the language field. Yet every top-20 result for `Python` had it in the name. For `Python Bot`, [Telegram S3 Uploader](https://railway.com/deploy/telegram-s3-uploader) reached #2 with Python only in the language field among the five fields tested. These observations establish that languages extend reach. They do not measure an independent rank bonus or search volume. The Railway search tool returned the same first 20 results as the 50-row query for `Python`, `Python Bot` and `Dockerfile Bot`. For `Dockerfile Bots` and `Python Starters` the two reads agreed on the top nine and differed further down.
+
+Railway’s language lists matched GitHub’s repository languages for all seven checks, covering the three Python bots, OpenWA, Telegram S3 Uploader, [Discord.js Bot](https://railway.com/deploy/discord-js-bot) and [Evo CRM](https://railway.com/deploy/evo-crm). Check the languages shown on the published listing before proposing a rename. A wrapper repository can expose different languages from the upstream app.
+
+### Category browsing and keyword search, 29 December 2026
+
+**Check both ways people find a template.** In [Popular templates](/popular?q=n8n), compare the categories of the first ten matches by recent projects with the first ten positions in Railway search. Switch on **Ours only** to keep those comparisons while checking our listings. Category rank counts the listings with more projects in the last 90 days in that category, plus one. Ties share a rank.
+
+In the 01:47 UTC catalog read, [Automation](https://railway.com/deploy/category/automation) held 140 of 179 catalog matches for `n8n`, including all ten with the most recent projects. All 20 results in the 28 December 06:40 UTC Railway search sample were in Automation too. Keep our [n8n](https://railway.com/deploy/n8n-queue) there.
+
+The case for [Evolution API with n8n](https://railway.com/deploy/evolution-n8n) is different. Among the first ten `evolution api` listings, Automation led by recent projects (6 of 10) and [Bots](https://railway.com/deploy/category/bots) led in search (6 of 10). At 11 recent projects the combined template tied for #30 in Bots. The same count would tie for #77 in Automation. Keep it in Bots. These comparisons hold project counts fixed. They cannot measure visits from either route or predict extra deployments.
 
 ## How results are ordered
 

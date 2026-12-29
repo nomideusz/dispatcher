@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 )
@@ -171,6 +172,95 @@ func TestPopularOwnership(t *testing.T) {
 	// The sampled listing is outside both the category and search results.
 	if got := readPopular(t, handler, "?category=AI&q=fresh"); got.Total != 1 || !got.Templates[0].Ours {
 		t.Fatalf("filtered ownership: %+v", got)
+	}
+}
+
+func TestPopularLanguagesAndCategoryRanks(t *testing.T) {
+	db := rawTestDB(t)
+	handler := handlePopular(db)
+	if err := db.Create(&TemplateSnapshot{TemplateID: "a"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&[]MarketTemplate{
+		{ID: "a", Name: "Other", Category: "Bots", WorkspaceID: "ours", RecentProjects: 50},
+		{ID: "b", Name: "Bot", Category: "Starters", Languages: []string{"Go Template"}, RecentProjects: 40},
+		{ID: "c", Name: "Bot", Category: "Bots", Languages: []string{"Python", "Dockerfile"}, RecentProjects: 30},
+		{ID: "d", Name: "Bot", Category: "Bots", WorkspaceID: "ours", Languages: []string{"Go", "Python"}, RecentProjects: 30},
+		{ID: "e", Name: "Bot", Category: "Starters", Languages: []string{}, RecentProjects: 20},
+		{ID: "f", Name: "Bot", Category: "Bots", Languages: []string{"C++"}, RecentProjects: 10},
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	got := readPopular(t, handler, "?q=bot&language=PYTHON&ours=1&page=2")
+	if got.Total != 1 || got.Page != 1 || got.Categories[0].Count != 1 || got.Categories[0].TopByRecent != 2 || got.Categories[1].Count != 0 {
+		t.Fatalf("filters should leave the peer comparison intact: %+v", got)
+	}
+	if row := got.Templates[0]; row.ID != "d" || row.Rank != 3 || row.CategoryRank != 2 || !slices.Equal(row.Languages, []string{"Go", "Python"}) {
+		t.Fatalf("filtered listing: %+v", row)
+	}
+	if !slices.Equal(got.Languages, []popularLanguage{{"C++", 1}, {"Dockerfile", 1}, {"Go", 1}, {"Go Template", 1}, {"Python", 2}}) {
+		t.Errorf("language menu: %+v", got.Languages)
+	}
+	for filter, want := range map[string]string{"Go": "d", "C%2B%2B": "f", "none": "e", "dockerfile": "c"} {
+		got := readPopular(t, handler, "?language="+filter)
+		if got.Total != 1 || got.Templates[0].ID != want || got.Templates[0].Languages == nil {
+			t.Errorf("exact language %s: %+v", filter, got)
+		}
+	}
+	got = readPopular(t, handler, "?category=Bots&language=Python")
+	if got.Total != 2 || got.Templates[0].Rank != 2 || got.Templates[1].CategoryRank != 2 {
+		t.Errorf("category tie: %+v", got)
+	}
+	got = readPopular(t, handler, "?sort=categoryRank")
+	if got.Templates[0].Languages != nil || got.Templates[1].CategoryRank != 1 || got.Templates[5].CategoryRank != 4 {
+		t.Errorf("missing language data or wrong rank: %+v", got.Templates)
+	}
+}
+
+func TestPopularLeaders(t *testing.T) {
+	db := rawTestDB(t)
+	handler := handlePopular(db)
+	rows := []MarketTemplate{{ID: "other", Name: "Unrelated", RecentProjects: 100}}
+	for i := 1; i <= 12; i++ {
+		category := "Automation"
+		if i > 10 {
+			category = "Bots"
+		}
+		rows = append(rows, MarketTemplate{ID: fmt.Sprint(i), Name: "n8n", RecentProjects: int64(20 - i), Category: category})
+	}
+	if err := db.Create(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	if err := db.Create(&[]SearchRank{
+		{Query: "n8n", TemplateID: "1", Position: 1, SampledAt: now.Add(-time.Hour)},
+		{Query: "n8n", TemplateID: "11", Position: 2, SampledAt: now},
+		{Query: "n8n", TemplateID: "other", Position: 1, SampledAt: now},
+		{Query: "n8n", TemplateID: "gone", Position: 3, SampledAt: now},
+		{Query: "n8n bot", Position: 0, SampledAt: now},
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	got := readPopular(t, handler, "?q=N8N&category=Bots&sort=recentProjects")
+	if got.Total != 2 || got.Templates[0].ID != "12" || got.Categories[0].TopByRecent != 10 || got.Categories[1].TopByRecent != 0 {
+		t.Fatalf("top 10 must span all categories and ignore the table sort: %+v", got)
+	}
+	if len(got.Search) != 3 || !got.Search[0].SampledAt.Equal(now) || got.Search[0].Category != "Other" ||
+		got.Search[1].TemplateID != "11" || got.Search[1].Category != "Bots" || got.Search[2].Category != "Unknown" {
+		t.Fatalf("expected independent Railway results in position order: %+v", got.Search)
+	}
+	got = readPopular(t, handler, "?q=n8n&source=railway")
+	if got.Total != 2 || got.Templates[0].ID != "other" || got.Templates[1].Rank != 12 || got.Templates[1].CategoryRank != 1 ||
+		got.Categories[0].TopByRecent != 0 || got.Categories[1].TopByRecent != 1 || len(got.Search) != 3 {
+		t.Fatalf("Railway matches should include listings without the keyword and preserve ranks: %+v", got)
+	}
+	if got := readPopular(t, handler, "?q=untracked&source=railway"); got.Total != 0 {
+		t.Errorf("missing search sample must not return catalog matches: %+v", got)
+	}
+	for _, query := range []string{"?q=n8", "?q=n8n+bot", ""} {
+		if got := readPopular(t, handler, query); len(got.Search) != 0 {
+			t.Errorf("unexpected Railway results for %q: %+v", query, got.Search)
+		}
 	}
 }
 

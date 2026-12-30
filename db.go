@@ -165,7 +165,7 @@ func openDB(dsn string) *gorm.DB {
 	if err := db.Exec("SET allocator_background_threads = true").Error; err != nil {
 		log.Fatalf("release database memory: %v", err)
 	}
-	if err := db.AutoMigrate(&RailwayCredentials{}, &TemplateSnapshot{}, &AutoWithdrawSettings{}, &NotificationTarget{}, &Payout{}, &ServiceImage{}, &ArchivedRepo{}, &TemplateKind{}, &TemplateOrigin{}, &TemplateFix{}, &TemplateUrgent{}, &TemplateUpgrade{}, &VerdictCheckpoint{}, &SignalCheckpoint{}, &MarketTemplate{}, &CandidateMark{}, &Proposal{}, &SearchRank{}, &SearchKeyword{}, &EarningSnapshot{}, &ReadmeLink{}, &AutoRun{}, &ResearchNote{}, &WatchedCreator{}, &MarketDay{}); err != nil {
+	if err := db.AutoMigrate(&RailwayCredentials{}, &TemplateSnapshot{}, &AutoWithdrawSettings{}, &NotificationTarget{}, &Payout{}, &ServiceImage{}, &ArchivedRepo{}, &TemplateRepo{}, &TemplateKind{}, &TemplateOrigin{}, &TemplateFix{}, &TemplateUrgent{}, &TemplateUpgrade{}, &VerdictCheckpoint{}, &SignalCheckpoint{}, &MarketTemplate{}, &CandidateMark{}, &Proposal{}, &SearchRank{}, &SearchKeyword{}, &EarningSnapshot{}, &ReadmeLink{}, &AutoRun{}, &ResearchNote{}, &WatchedCreator{}, &MarketDay{}); err != nil {
 		log.Fatalf("migrate database: %v", err)
 	}
 	// Snapshots taken before templateMetrics was collected recorded the same

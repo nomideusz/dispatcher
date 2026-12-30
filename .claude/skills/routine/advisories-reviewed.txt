@@ -1,0 +1,18 @@
+# Advisories the check would keep showing but that do not reach our templates: "GHSA-id reason", one a line.
+# Add one only after reading it against the template. A hole that is real stays out of here until the upgrade is pushed.
+
+GHSA-322j-2gcf-rp4f Postiz: about its Discord support bot (postiz-new-support-bot), not the app (read 2026-12-30)
+GHSA-wgx9-w7j5-8v52 Postiz: the support bot's billing dashboard, not the app (read 2026-12-30)
+GHSA-vhf9-rcmp-v5fc Umami: names <= 3.4.0 and no fix; v3.5.1's src/lib/params.ts no longer takes paramName from the request (read 2026-12-30)
+GHSA-6wrw-77ph-543r Kutt: names <= 3.2.7 and no fix; v3.2.10 requires a string token and a 40-character string key (read 2026-12-30)
+GHSA-5mj8-gf6m-fhw8 9Router: "5.6" is 0.5.6; v0.6.5's dashboardGuard.js no longer reads X-9r-Real-Ip (read 2026-12-30)
+GHSA-8g4w-4ffg-8vgx 9Router: "5.6" is 0.5.6, we pin 0.6.5 (read 2026-12-30)
+GHSA-25cg-9hf8-v4m6 Docker Registry: affects <= 3.1.2, fixed in 3.1.4 per its release notes (read 2026-12-30)
+GHSA-4w35-5628-h8rf Docker Registry: affects <= 3.1.2, fixed in 3.1.3 per its release notes (read 2026-12-30)
+GHSA-gc9g-7q8j-mr8f Docker Registry: affects <= 3.1.2, fixed in 3.1.3 per its release notes (read 2026-12-30)
+GHSA-hxxx-g3gp-2mmx OpenProject: fixed in 17.9.9 per its release notes (read 2026-12-30)
+GHSA-x252-j3fp-j593 OpenProject: fixed in 17.9.7 per its release notes (read 2026-12-30)
+GHSA-fv3p-h7wv-2jgm Fleet: app manifests Fleet itself hosts, regenerated 2026-08-19; nothing to upgrade (read 2026-12-30)
+GHSA-mrf4-5wrw-c73x Conductor: a GitHub Actions workflow in its own repository (read 2026-12-30)
+GHSA-vjw8-wm87-ghr3 FileGator: affects 8.0.0-rc1 to rc4 with an SSO application set up; we pin 8.1.7 (read 2026-12-30)
+GHSA-5mc6-2qfj-59cg Opik: the Python and TypeScript SDKs, not the server we deploy (read 2026-12-30)

@@ -303,7 +303,7 @@ func TestUpgradeRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&ServiceImage{}, &TemplateSnapshot{}, &TemplateUrgent{}, &TemplateUpgrade{}, &ArchivedRepo{}); err != nil {
+	if err := db.AutoMigrate(&ServiceImage{}, &TemplateSnapshot{}, &TemplateUrgent{}, &TemplateUpgrade{}, &ArchivedRepo{}, &TemplateRepo{}); err != nil {
 		t.Fatal(err)
 	}
 	old, now := time.Now().Add(-time.Hour), time.Now()
@@ -337,6 +337,7 @@ func TestUpgradeRows(t *testing.T) {
 	db.Create(&[]TemplateUrgent{{TemplateID: "busy", Reason: "auth bypass"}, {TemplateID: "free", Reason: "CVE"}})
 	// Two archived repositories must not double the template's rows.
 	db.Create(&[]ArchivedRepo{{TemplateID: "bare", Repo: "x/sdk"}, {TemplateID: "bare", Repo: "x/app"}})
+	db.Create(&[]TemplateRepo{{TemplateID: "bare", Repo: "x/main"}, {TemplateID: "bare", Repo: "x/app"}})
 	if rows, err = upgradeRows(db); err != nil {
 		t.Fatal(err)
 	}
@@ -350,6 +351,9 @@ func TestUpgradeRows(t *testing.T) {
 	}
 	if rows[0].Archived != "" || rows[4].Archived != "x/app, x/sdk" {
 		t.Errorf("archived = %q and %q, want none and x/app, x/sdk", rows[0].Archived, rows[4].Archived)
+	}
+	if rows[0].Repos != "" || rows[4].Repos != "x/main, x/app" {
+		t.Errorf("repos = %q and %q, want none and x/main, x/app", rows[0].Repos, rows[4].Repos)
 	}
 }
 

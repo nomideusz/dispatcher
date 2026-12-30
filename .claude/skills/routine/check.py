@@ -12,12 +12,14 @@ import shutil
 import subprocess
 import sys
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from statistics import median
 from urllib.parse import urlencode
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAST = os.path.join(HERE, "last.json")
+REVIEWED = os.path.join(HERE, "advisories-reviewed.txt")  # advisories that don't reach our templates, and why
 CTL = os.environ.get("DISPATCHERCTL") or shutil.which("dispatcherctl") or os.path.expanduser("~/go/bin/dispatcherctl")
 HEALTH_FLOOR = 75  # search sorts under 75 below unscored listings (probe log, 3 Dec)
 FIX_TEST_PROJECTS = 5  # new projects a fix needs before it can be judged (Dispatcher's Health watch uses the same)
@@ -817,6 +819,199 @@ def upgrade_queue(upgrades, n=15):
         print(f"  … {len(lead) - n} more")
 
 
+SEVERITIES = ("critical", "high", "medium", "low")
+# Images beside the app, never the app itself: skipped unless the template is that database.
+SIDE_IMAGES = re.compile(r"^(postgres|postgis|pgvector|paradedb|redis|valkey|mongo|mariadb|mysql|clickhouse|rabbitmq|nats|minio|"
+                         r"elasticsearch|opensearch|meilisearch|node|php|python|alpine|debian|ubuntu|busybox|caddy|nginx|silo)")
+UNFIXED_DAYS = 180  # how long an advisory naming no fixed version is worth showing
+
+
+def version(text):
+    """The first dotted version in the text as numbers, or None. Metabase writes x.64.8 for 0.64.8."""
+    m = re.search(r"(?<![\w.])[vV]?((?:x\.?)?\d+(?:\.\d+)+)", str(text or ""))
+    return tuple(int(n) for n in re.sub(r"^x\.?", "0.", m[1]).split(".")) if m else None
+
+
+def squash(text):
+    """A name without case, dots or dashes: Rocket.Chat and rocketchat are one."""
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def package_name(a):
+    """The last part of the package an advisory entry names: kestra for io.kestra:kestra."""
+    return squash(re.split(r"[/:]", (a.get("p") or "").strip())[-1])
+
+
+def exposed(ours, affected, newest=None, name=None):
+    """Whether our version still has the hole: True, False, or None when the versions can't tell (no
+    fixed version named, or one of a later major than the app's newest: another package's numbering,
+    unless the advisory names the app itself (name) or no package at all).
+
+    affected is the advisory's list of {r: vulnerable range, f: fixed versions}. The fixed versions decide:
+    a range often only says what the reporter tried ("<= 1.25.0"). A project fixing several release lines
+    lists one version for each, so ours is measured against its own line first (same first two numbers).
+    """
+    pad = lambda v: v + (0,) * (4 - len(v))
+    fixed, early = set(), set()
+    for a in affected:
+        low = re.search(r">=?\s*[vV]?(\d+(?:\.\d+)+)", a.get("r") or "")
+        if low and pad(ours) < pad(version(low[1])):
+            continue  # came in after our version
+        named = [p for p in re.split(r"[;,|\s]+", a.get("f") or "") if version(p)]
+        early |= {version(p) for p in named if re.search(r"alpha|beta|nightly|dev|\drc|-rc", p)}
+        fixes = {version(p) for p in named}
+        if not fixes:
+            top = re.search(r"<(=?)\s*[vV]?(\d+(?:\.\d+)+)", a.get("r") or "")
+            if top and not top[1]:
+                fixes = {version(top[2])}  # "< 1.2.3" names the fix
+        fixed |= fixes or {None}
+    if not fixed:
+        return False
+    known = {f for f in fixed if f}
+    # A project with a beta channel names both fixes; ours follows the stable one.
+    known = known - early or known
+    line = [f for f in known if f[:2] == ours[:2]]
+    if line:
+        return pad(ours) < pad(max(line))
+    if known and pad(ours) >= pad(max(known)):
+        return False
+    if known and (min(known)[0] <= max(ours, newest or ours)[0] or name and any(package_name(a) in ("", name) for a in affected)):
+        return True
+    return None
+
+
+def app_versions(rows, repos):
+    """[(repo, our version, tag, latest, newest version)] for each upstream whose version a template pins.
+
+    An image or marked release named after the repository or its owner belongs to it. When none is,
+    the template's other app images stand in for its first repository. The rest (an SDK, a plugin)
+    have versions of their own that ours can't be compared with.
+    """
+    # app:v1.2@sha256:… arrives as image "app:v1.2" and the digest as its tag.
+    rows = [{**r, "image": r["image"].rsplit(":", 1)[0], "tag": r["image"].rsplit(":", 1)[1]}
+            if r["tag"].startswith("@") and ":" in r["image"].split("/")[-1] else r for r in rows]
+    pins = [(squash(r["image"]), r["image"].split("/")[-1].lower(), version(r["tag"]), r["tag"], r.get("latest") or "",
+             max(filter(None, map(version, (r["tag"], r.get("latest"), r.get("major")))), default=None)) for r in rows]
+    pins = [p for p in pins if p[2]]
+    found = []
+    for repo in repos:
+        owner, name = (squash(x) for x in repo.split("/"))
+        mine = ([p for p in pins if squash(p[1]) == name]
+                or [p for p in pins if name in p[0]]
+                # github:owner/other is another of the owner's projects.
+                or [p for p in pins if owner in p[0] and not p[0].startswith("github") and not SIDE_IMAGES.match(p[1])])
+        if mine:
+            found.append((repo, *min(mine, key=lambda p: p[2])[2:]))
+    if not found and repos:
+        mine = [p for p in pins if not SIDE_IMAGES.match(p[1])]
+        if mine:
+            found.append((repos[0], *max(mine, key=lambda p: p[2])[2:]))
+    return found
+
+
+def read_advisories(repo):
+    """A repository's published advisories, or None when GitHub can't be read."""
+    fields = ("[.[]|{id:.ghsa_id,severity,on:.published_at,summary,"
+              "v:[.vulnerabilities[]?|{p:.package.name,r:.vulnerable_version_range,f:.patched_versions}]}]")
+    try:
+        out = subprocess.run(["gh", "api", f"repos/{repo}/security-advisories?state=published&sort=published&per_page=100", "-q", fields],
+                             capture_output=True, text=True, encoding="utf-8", timeout=30)
+        return json.loads(out.stdout) if out.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def reviewed_advisories():
+    """Advisory ids the owner or a run judged harmless for us: one "GHSA-… reason" a line."""
+    try:
+        with open(REVIEWED, encoding="utf-8") as fh:
+            return {line.split()[0] for line in fh if line.startswith("GHSA-")}
+    except OSError:
+        return set()
+
+
+def open_holes(upgrades, read=read_advisories, today=None):
+    """Templates whose pinned version has a published hole, worst first, and what could not be compared."""
+    today = today or datetime.now(timezone.utc).date()
+    rows = defaultdict(list)
+    for u in upgrades:
+        if u.get("status") == "PUBLISHED":
+            rows[u["templateId"]].append(u)
+    versions = {t: app_versions(rs, [r for r in (rs[0].get("repos") or "").split(", ") if r]) for t, rs in rows.items()}
+    repos = sorted({v[0] for vs in versions.values() for v in vs})
+    with ThreadPoolExecutor(12) as pool:
+        advisories = dict(zip(repos, pool.map(read, repos)))
+    skip = reviewed_advisories()
+    since = (today - timedelta(days=UNFIXED_DAYS)).isoformat()
+    holes = []
+    for t, vs in versions.items():
+        hit = {}
+        # A template of several images: the one an advisory names decides (datalens-ui, not datalens-auth).
+        images = {squash(r["image"].split("/")[-1]): (version(r["tag"]), r["tag"], r.get("latest") or "") for r in rows[t] if version(r["tag"])}
+        for repo, app, app_tag, app_latest, newest in vs:
+            for a in advisories[repo] or []:
+                ours, tag, latest = next((images[n] for n in map(package_name, a["v"]) if n in images), (app, app_tag, app_latest))
+                state = exposed(ours, a["v"], newest, squash(repo.split("/")[1])) if a["v"] else None
+                if a["id"] in skip or state is False or (state is None and (a["on"] or "") < since):
+                    continue
+                fixed = "; ".join(dict.fromkeys(x["f"] for x in a["v"] if x.get("f")))
+                affects = "; ".join(dict.fromkeys(x["r"] for x in a["v"] if x.get("r")))
+                hit[a["id"]] = {**a, "repo": repo, "tag": tag, "latest": latest, "fixed": fixed, "affects": affects, "open": state is None}
+        if hit:
+            worst = sorted(hit.values(), key=lambda a: (SEVERITIES.index(a["severity"]) if a["severity"] in SEVERITIES else 9, a["open"], a["id"]))
+            holes.append((rows[t][0], worst))
+    rank = lambda h: tuple(-sum(a["severity"] == s and not a["open"] for a in h[1]) for s in SEVERITIES)
+    holes.sort(key=lambda h: (-(h[0].get("runningInstances") or 0), rank(h)))
+    return {"holes": holes, "repos": len(repos), "unread": [r for r in repos if advisories[r] is None],
+            "uncompared": sorted(rs[0]["name"] or t for t, rs in rows.items() if not versions[t])}
+
+
+def show_holes(upgrades, detail=False):
+    """Published security advisories our pinned versions still have. The queue sorts by earnings, so a
+    template nobody runs yet would keep a serious hole unseen, and every new deploy starts with it."""
+    if not any(u.get("repos") for u in upgrades):
+        print("  SECURITY ADVISORIES NOT CHECKED: Dispatcher lists no upstream repositories yet (run dispatcherctl refresh-upgrades)")
+        return
+    h = open_holes(upgrades)
+    if len(h["unread"]) == h["repos"]:
+        print("  SECURITY ADVISORIES NOT CHECKED: gh can't read GitHub (gh auth status)")
+        return
+    bad = lambda a: a["severity"] in ("critical", "high")
+    new = [x for x in h["holes"] if not x[0].get("urgent")]
+    fresh = [x for x in new if any(bad(a) and not a["open"] for a in x[1])]
+    # No comparable fixed version: only reading the advisory tells.
+    unsure = [(u, [a for a in found if bad(a) and a["open"]]) for u, found in new]
+    unsure = [x for x in unsure if x[1]]
+    milder = [x for x in new if x not in fresh and not any(bad(a) for a in x[1])]
+    print(f"  SECURITY ADVISORIES: {len(fresh)} templates pin a version with a critical or high hole and aren't flagged urgent; "
+          f"{len(unsure)} more to read by hand, {len(milder)} milder, {len(h['holes']) - len(new)} flagged already ({h['repos']} repositories read)")
+    for u, found in fresh:
+        known = [a for a in found if not a["open"]]
+        count = ", ".join(f"{n} {s}" for s in SEVERITIES if (n := sum(a["severity"] == s for a in known)))
+        print(f"    {u['name']} ({u['templateId']})  {u.get('runningInstances') or 0} running, on {known[0]['tag']}: {count}")
+        for a in known[:4 if detail else 1]:
+            print(f"      {a['severity']} {a['id']} {a['summary'][:110]} | {'fixed in ' + a['fixed'] if a['fixed'] else 'affects ' + a['affects']}"
+                  f"{', newest ' + a['latest'] if a['latest'] else ''} | {a['repo']}")
+    if unsure:
+        print("    To read by hand: critical or high, but the advisory names no fixed version, or one from another package's numbering."
+              " If it doesn't reach us, add its id and why to advisories-reviewed.txt")
+        for u, found in unsure:
+            ids = found if detail else found[:1]
+            print(f"      {u['name']}  {u.get('runningInstances') or 0} running, on {found[0]['tag']}: "
+                  + "; ".join(f"{a['severity']} {a['id']} {a['summary'][:80]}" + f" (affects {a['affects'][:60] or '?'}{', fixed in ' + a['fixed'][:40] if a['fixed'] else ''}; {a['repo']})" for a in ids[:3])
+                  + (f"; {len(found) - len(ids[:3])} more" if len(found) > len(ids[:3]) else ""))
+    if detail:
+        for u, found in milder:
+            a = found[0]
+            print(f"    milder: {u['name']}  {u.get('runningInstances') or 0} running, on {a['tag']}: {len(found)}, worst {a['severity']} {a['id']} "
+                  f"{a['summary'][:80]} | " + (f"fixed in {a['fixed']}" if a["fixed"] else "no fixed version named"))
+        if len(new) < len(h["holes"]):
+            print(f"    flagged already: {', '.join(x[0]['name'] for x in h['holes'] if x[0].get('urgent'))}")
+        print(f"    not compared, read their release notes by hand ({len(h['uncompared'])}, no version or repository to match): {', '.join(h['uncompared'])}")
+    if h["unread"]:
+        print(f"    could not read: {', '.join(h['unread'])}")
+
+
 def our_listings():
     """Get category ranks and detected languages only for the detailed search report."""
     listings = {}
@@ -982,6 +1177,7 @@ def only(section, f, last, data):
         show_catalog(f, last)
     elif section == "upgrades":
         show_upgrades(f)
+        show_holes(data["upgrades"], detail=True)
         upgrade_queue(data["upgrades"])
     elif section == "search":
         show_search(f, last)
@@ -999,7 +1195,7 @@ def only(section, f, last, data):
         show_payouts()
 
 
-def report(f, last):
+def report(f, last, upgrades):
     print(f"Routine check {f['at']}" + (f", last check {last['at']}" if last else ", first check"))
     print()
     show_health(f, last)
@@ -1007,6 +1203,7 @@ def report(f, last):
     show_catalog(f, last)
     print()
     show_upgrades(f)
+    show_holes(upgrades)
     print()
     show_search(f, last)
     if f["shortlist"] < 3:
@@ -1064,7 +1261,7 @@ def main():
         # so the next routine still reports everything that moved since then.
         only(section, f, last, data)
         return
-    report(f, last)
+    report(f, last, data["upgrades"])
     print()
     show_signals(data["timeline"], data["health"], day)
     if "--dry-run" not in sys.argv:

@@ -53,5 +53,10 @@ func TestReplaceArchivedRepos(t *testing.T) {
 		if got := read(); got != tc.want {
 			t.Errorf("run %d: archived_repos = %s, want %s", i, got, tc.want)
 		}
+		// Every repository is listed, archived or not, and never twice.
+		var n int64
+		if err := db.Model(&TemplateRepo{}).Count(&n).Error; err != nil || n != 4 {
+			t.Errorf("run %d: %d template_repos (%v), want 4", i, n, err)
+		}
 	}
 }

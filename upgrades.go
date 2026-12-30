@@ -1094,6 +1094,9 @@ type upgradeRow struct {
 	// Archived names the template's archived upstream repositories
 	// (owner/name, comma-separated), empty when none is (see ArchivedRepo).
 	Archived string `json:"archived"`
+	// Repos names all its upstream repositories the same way, empty when the
+	// check knows none (see TemplateRepo).
+	Repos string `json:"repos"`
 }
 
 // upgradeRows lists every checked service with its template's latest
@@ -1116,13 +1119,15 @@ func upgradeRows(db *gorm.DB) ([]upgradeRow, error) {
 		       COALESCE(si.ha_block, '') AS ha_block, COALESCE(si.error, '') AS error,
 		       l.name, l.code, l.status, l.earnings_last30_days, l.active_deployments AS running_instances,
 		       COALESCE(u.reason, '') AS urgent, COALESCE(up.upgraded_on, '') AS upgraded_on,
-		       COALESCE(ar.repos, '') AS archived
+		       COALESCE(ar.repos, '') AS archived, COALESCE(tr.repos, '') AS repos
 		FROM service_images si
 		FULL JOIN latest l ON l.template_id = si.template_id
 		LEFT JOIN template_urgents u ON u.template_id = COALESCE(si.template_id, l.template_id)
 		LEFT JOIN template_upgrades up ON up.template_id = COALESCE(si.template_id, l.template_id)
 		LEFT JOIN (SELECT template_id, string_agg(repo, ', ' ORDER BY repo) AS repos FROM archived_repos GROUP BY template_id) ar
 			ON ar.template_id = COALESCE(si.template_id, l.template_id)
+		LEFT JOIN (SELECT template_id, string_agg(repo, ', ' ORDER BY id) AS repos FROM template_repos GROUP BY template_id) tr
+			ON tr.template_id = COALESCE(si.template_id, l.template_id)
 		WHERE si.template_id IS NOT NULL OR l.sampled_at = (SELECT max(sampled_at) FROM template_snapshots)
 		ORDER BY CASE WHEN u.reason IS NOT NULL THEN 0 WHEN si.behind IN ('minor', 'patch') THEN 1 ELSE 2 END,
 		         CASE WHEN u.reason IS NOT NULL THEN l.active_deployments END DESC NULLS LAST,

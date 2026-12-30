@@ -49,6 +49,9 @@ export interface ServiceUpgrade {
    * (owner/name, comma-separated); "" when none is. Nothing newer will ever
    * be released, so such a template reads as current for good. */
   archived: string;
+  /** All its upstream repositories, listed the same way; "" when the check
+   * knows none. The routine check reads their security advisories. */
+  repos: string;
 }
 
 export const upgradesQuery = queryOptions({

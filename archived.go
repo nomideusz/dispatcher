@@ -29,6 +29,15 @@ type ArchivedRepo struct {
 	Repo       string // owner/name
 }
 
+// TemplateRepo is one upstream repository of a published template, as of the
+// last daily upgrade check. The routine check reads their security advisories
+// (check.py: GitHub's API needs a token for that many, and gh has one).
+type TemplateRepo struct {
+	ID         uint `gorm:"primaryKey"`
+	TemplateID string
+	Repo       string // owner/name
+}
+
 // upstreamRepos names the upstream of published templates whose readme links
 // no GitHub repository, by template code. Readmes written since December
 // 2026 link it in their first sentence and need no entry.
@@ -154,7 +163,7 @@ func repoArchived(ctx context.Context, repo string) (bool, error) {
 }
 
 // checkArchivedRepos reads the published templates' readmes and replaces the
-// archived_repos table.
+// template_repos and archived_repos tables.
 func checkArchivedRepos(ctx context.Context, db *gorm.DB, token, workspaceID string) error {
 	var data struct {
 		WorkspaceTemplates struct {
@@ -224,8 +233,10 @@ func replaceArchivedRepos(db *gorm.DB, byTemplate map[string][]string, archived,
 			was[o.Repo] = true
 		}
 		rows := []ArchivedRepo{}
+		all := []TemplateRepo{}
 		for id, repos := range byTemplate {
 			for _, r := range repos {
+				all = append(all, TemplateRepo{TemplateID: id, Repo: r})
 				if archived[r] || (unread[r] && was[r]) {
 					rows = append(rows, ArchivedRepo{TemplateID: id, Repo: r})
 				}
@@ -234,12 +245,21 @@ func replaceArchivedRepos(db *gorm.DB, byTemplate map[string][]string, archived,
 		sort.Slice(rows, func(i, j int) bool {
 			return rows[i].TemplateID+rows[i].Repo < rows[j].TemplateID+rows[j].Repo
 		})
+		if err := tx.Exec("DELETE FROM template_repos").Error; err != nil {
+			return err
+		}
 		if err := tx.Exec("DELETE FROM archived_repos").Error; err != nil {
 			return err
+		}
+		plain := tx.Session(&gorm.Session{SkipDefaultTransaction: true})
+		if len(all) > 0 {
+			if err := plain.CreateInBatches(&all, 100).Error; err != nil {
+				return err
+			}
 		}
 		if len(rows) == 0 {
 			return nil
 		}
-		return tx.Session(&gorm.Session{SkipDefaultTransaction: true}).CreateInBatches(&rows, 100).Error
+		return plain.CreateInBatches(&rows, 100).Error
 	})
 }
